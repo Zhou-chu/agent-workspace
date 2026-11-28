@@ -52,3 +52,5 @@ JSON 错误为 {error:string}，以 HTTP 状态区分。消息字段：id、room
 - 结构门禁防止运行时直接跨层导入；现阶段 REST/WS 仍为源码和测试中的隐式契约。下一阶段以机器可读 OpenAPI/事件 schema、双方契约测试及兼容性检查落实版本边界，前端用约定 fixture 独立开发，后端用同一契约验证实际响应。不得将文档存在等同于已实现契约门禁。
 
 首批机器可读定义位于 [protocol/](../protocol/README.md)：消息列表/发送/撤回/已读与 WebSocket 事件有 JSON Schema、例子、真实双端契约测试和独立 CI。其余接口仍需逐批补齐。
+
+协议 v0.4 增量：任务列表、创建、带 expectedVersion 的状态更新，以及决定事项列表、创建、选项确认已使用共享 schema 约束，并经真人会话实际 API 集成验证。未包括任务产物、设备/Agent 接口和完整兼容性门禁。

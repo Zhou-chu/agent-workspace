@@ -48,3 +48,15 @@ test('attachment contract describes raw bytes and explicit request headers',asyn
   assert.equal(download.get.responses['200'].content['application/octet-stream'].schema.format,'binary');
   assert.equal(download.head.responses['200'].content,undefined);
 });
+
+test('task and decision contracts retain status, version and ordinary decision choices',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  assert.equal(validate('TaskUpdate',{status:'in_progress',expectedVersion:1}).valid,true);
+  assert.equal(validate('TaskUpdate',{status:'in_progress'}).valid,false);
+  assert.equal(validate('TaskReceipt',{task:{...examples.TaskReceipt.task,version:0}}).valid,false);
+  assert.equal(validate('DecisionCreate',{roomId:'general',question:'Which outline?',options:['A','B']}).valid,true);
+  assert.equal(validate('DecisionCreate',{roomId:'general',question:'Which outline?',options:['A']}).valid,false);
+  const api=await fixture('openapi.json');
+  for(const path of ['/api/tasks','/api/tasks/{taskId}','/api/decisions','/api/decisions/{decisionId}/resolve']) assert.ok(api.paths[path],path);
+});

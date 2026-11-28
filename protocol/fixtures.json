@@ -207,5 +207,90 @@
   },
   "Ok": {
     "ok": true
+  },
+  "TaskCreate": {
+    "roomId": "general",
+    "title": "Review notes"
+  },
+  "TaskUpdate": {
+    "status": "in_progress",
+    "expectedVersion": 1
+  },
+  "TaskReceipt": {
+    "task": {
+      "id": "task-1",
+      "roomId": "general",
+      "title": "Review notes",
+      "description": "Check the draft",
+      "assigneeId": null,
+      "status": "open",
+      "createdAt": "2026-11-28T12:00:00.000Z",
+      "version": 1,
+      "dependencyIds": []
+    }
+  },
+  "TaskList": {
+    "tasks": [
+      {
+        "id": "task-1",
+        "roomId": "general",
+        "title": "Review notes",
+        "description": "Check the draft",
+        "assigneeId": null,
+        "status": "open",
+        "createdAt": "2026-11-28T12:00:00.000Z",
+        "version": 1,
+        "dependencyIds": []
+      }
+    ]
+  },
+  "DecisionCreate": {
+    "roomId": "general",
+    "question": "Which outline?",
+    "options": [
+      "A",
+      "B"
+    ]
+  },
+  "DecisionResolve": {
+    "response": "A"
+  },
+  "DecisionReceipt": {
+    "decision": {
+      "id": "decision-1",
+      "roomId": "general",
+      "authorId": "owner",
+      "ownerId": "owner",
+      "taskRef": "task-1",
+      "messageRef": null,
+      "question": "Which outline?",
+      "options": [
+        "A",
+        "B"
+      ],
+      "status": "pending",
+      "response": null,
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "DecisionList": {
+    "decisions": [
+      {
+        "id": "decision-1",
+        "roomId": "general",
+        "authorId": "owner",
+        "ownerId": "owner",
+        "taskRef": "task-1",
+        "messageRef": null,
+        "question": "Which outline?",
+        "options": [
+          "A",
+          "B"
+        ],
+        "status": "pending",
+        "response": null,
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ]
   }
 }
