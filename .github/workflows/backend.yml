@@ -18,9 +18,6 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -28,5 +25,29 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm test
+      - name: Stage independent backend source bundle
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import {mkdir,copyFile} from "node:fs/promises";
+            import {join} from "node:path";
+            const root=join(process.env.RUNNER_TEMP,"agentchat-backend");
+            const files=["server/api.mjs","server/artifacts.mjs","server/hosts.mjs","server/im-attachments.mjs","server/im-contacts.mjs","server/im-group-http.mjs","server/im-groups.mjs","server/im-realtime.mjs","server/index.mjs","server/session-bindings.mjs","server/workspace.mjs","server/package.json","server/package-lock.json","server/README.md","server/test/backend.test.mjs","storage/index.mjs"];
+            await mkdir(join(root,"server","test"),{recursive:true});
+            await mkdir(join(root,"storage"),{recursive:true});
+            for(const file of files) await copyFile(file,join(root,file));'
+      - name: Install and test staged backend only
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+        working-directory: ${{ runner.temp }}/agentchat-backend/server
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agentchat-backend-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/agentchat-backend/server/*.mjs
+            ${{ runner.temp }}/agentchat-backend/server/package*.json
+            ${{ runner.temp }}/agentchat-backend/server/README.md
+            ${{ runner.temp }}/agentchat-backend/storage/index.mjs
+          if-no-files-found: error
+          retention-days: 7
