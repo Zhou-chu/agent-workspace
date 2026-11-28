@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentchat.example/protocol/v0.2/schemas.json",
+  "$id": "https://agentchat.example/protocol/v0.3/schemas.json",
   "$defs": {
     "Attachment": {
       "type": "object",

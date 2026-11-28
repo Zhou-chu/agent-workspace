@@ -37,3 +37,14 @@ test('human session and contact/group contracts share real fields',async()=>{
   const api=await fixture('openapi.json');
   for(const path of ['/api/login','/api/session','/api/contacts','/api/direct','/api/im/groups','/api/im/groups/{roomId}/invites/{inviteId}']) assert.ok(api.paths[path],path);
 });
+test('attachment contract describes raw bytes and explicit request headers',async()=>{
+  const api=await fixture('openapi.json');
+  const upload=api.paths['/api/rooms/{roomId}/attachments'].post;
+  const headers=upload.parameters.filter(p=>p.in==='header');
+  assert.deepEqual(headers.map(p=>p.name).sort(),['X-AgentChat-File-Name','X-AgentChat-Media-Kind','X-AgentChat-Request-Id']);
+  assert.ok(headers.every(p=>p.required));
+  assert.equal(upload.requestBody.content['application/octet-stream'].schema.format,'binary');
+  const download=api.paths['/api/rooms/{roomId}/messages/{messageId}/attachment'];
+  assert.equal(download.get.responses['200'].content['application/octet-stream'].schema.format,'binary');
+  assert.equal(download.head.responses['200'].content,undefined);
+});
