@@ -1,0 +1,52 @@
+# AgentChat 人类 IM 前后端接口基线
+
+本文件记录候选提交 `fa0cff8` 已实现的接口，不代表接口已完成版本化或覆盖全部产品需求。前端和后端通过 HTTP JSON、附件字节流和 WebSocket 通知协作，不共享数据库、不直接导入对方实现。浏览器使用同源 gateway（默认端口 4320），转发到独立 API 服务（默认 4319）。
+
+## HTTP 接口
+
+| 方法与路径 | 请求 | 成功响应 |
+|---|---|---|
+| POST /api/login | {token} | 200 {user,agents}，签发会话 Cookie |
+| POST /api/logout | 空对象 | 200 {ok}，清除会话 Cookie |
+| GET /api/session | 无 | 200 {user,agents,imRealtime,managedGroups} |
+| POST /api/humans | {name}（owner） | 201 {human,token}（凭据不进入日志） |
+| GET /api/contacts | 无 | 200 {friends,incoming,outgoing} |
+| GET /api/contacts/search?q=… | q | 200 {people} |
+| POST /api/contacts/request 或 /api/contacts/accept | {humanId} | 200 {person} |
+| POST /api/direct | {humanId} | 200 {room} |
+| GET /api/rooms | 无 | 200 {rooms} |
+| GET /api/rooms/{roomId}/members | 无 | 200 {members} |
+| GET /api/rooms/{roomId}/messages | after, limit, thread（可选） | 200 {messages,nextCursor,hasMore} |
+| POST /api/rooms/{roomId}/messages | {clientRequestId,body,mentions,replyTo?,taskRef?} | 201 {message} |
+| POST /api/rooms/{roomId}/read | {cursor} | 200 {roomId,cursor,unread} |
+| POST /api/rooms/{roomId}/attachments | 原始字节，见下 | 201 {message} |
+| POST /api/rooms/{roomId}/messages/{messageId}/retract | {} | 200 {message} |
+| GET/HEAD /api/rooms/{roomId}/messages/{messageId}/attachment | 无 | 200 原始文件/媒体字节 |
+| POST /api/im/groups | {name} | 201 {room} |
+| GET /api/im/groups/{roomId} | 无 | 200 {room,role,members} |
+| GET /api/im/group-invites | 无 | 200 {invites} |
+| GET/POST /api/im/groups/{roomId}/invites | POST {userId} | 200 {invites} / 200 或 201 {invite} |
+| PATCH /api/im/groups/{roomId}/invites/{inviteId} | {action:approve/reject/accept/decline} | 200 {invite} |
+| GET/POST /api/im/groups/{roomId}/announcements | POST {text} | 200 {announcements} / 201 {announcement} |
+| PATCH /api/im/groups/{roomId}/members/{userId} | {action:promote/demote/transfer/remove} | 200 {roomId,userId} |
+| POST /api/im/groups/{roomId}/leave | {} | 200 {roomId,userId} |
+
+JSON 错误为 {error:string}，以 HTTP 状态区分。消息字段：id、roomId、authorId、authorName、authorKind、body、mentions、replyTo、taskRef、createdAt；可选 attachment（id、name、mime、kind、size）或 retractedAt。cursor 是服务端颁发的字符串，客户端不自己生成。发送重试应复用 clientRequestId。附件请求 Content-Type 与 X-AgentChat-Media-Kind、X-AgentChat-File-Name（URI 编码文件名）、X-AgentChat-Request-Id 必须匹配，最大 10 MiB。存储接口负责字节，后端负责成员权限和元数据。普通消息与结构化 mentions 区分；没有显式 mentions 不触发 Agent 提醒。
+
+## 实时协议
+
+同源 `/ws`，真人会话 Cookie；当前服务端只发送通知，不接收应用消息。房间消息变化后的可靠内容仍从 HTTP 分页接口读取，连接恢复后重新补齐。
+
+| type | 额外字段 |
+|---|---|
+| room.changed | roomId |
+| read.changed | roomId |
+| contacts.changed | 无 |
+| group-invites.changed | 无 |
+| group-membership.changed | roomId |
+
+## 协作验收
+
+- 前端独立包 frontend/、构建、Frontend CI；现有纯模型测试以及 gateway/build 集成验证。后端 server/ 通过根 CI（Linux / Windows）执行，现有测试混合后端、HTTP、SQLite 与 UI 集成。
+- 跨模块 Playwright CI 验证两个或三个独立真人会话经过真实 HTTP + WebSocket 的聊天、媒体、离线和群管理。
+- 结构门禁防止运行时直接跨层导入；现阶段 REST/WS 仍为源码和测试中的隐式契约。下一阶段以机器可读 OpenAPI/事件 schema、双方契约测试及兼容性检查落实版本边界，前端用约定 fixture 独立开发，后端用同一契约验证实际响应。不得将文档存在等同于已实现契约门禁。
