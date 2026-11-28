@@ -46,7 +46,7 @@ test('managed group UI exercises real admission, roles, announcements and member
     close(){this.dispatchEvent(new Event('close'));}
     message(data){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}));}
   }
-  let cookie, holdReviewRefresh=false;
+  let cookie, holdReviewRefresh=false, failNextInvitation=false, failNextContacts=false;
   const reviewRefresh=Promise.withResolvers();
   t.after(reviewRefresh.resolve);
   install('document',doc);
@@ -54,6 +54,14 @@ test('managed group UI exercises real admission, roles, announcements and member
   install('WebSocket',FixtureSocket);
   install('setInterval',()=>0);
   install('fetch',async (path,options)=>{
+    if(failNextContacts&&path==='/api/contacts'&&options.method==='GET'){
+      failNextContacts=false;
+      return new Response(JSON.stringify({error:'暂时无法读取好友'}),{status:503});
+    }
+    if(failNextInvitation&&options.method==='POST'&&path.endsWith('/invites')){
+      failNextInvitation=false;
+      return new Response(JSON.stringify({error:'暂时无法发送邀请'}),{status:503});
+    }
     if(holdReviewRefresh&&path==='/api/im/groups/'+roomId&&options.method==='GET') await reviewRefresh.promise;
     const response=await exchange(origin+path,{
       ...options,headers:{...options.headers,Origin:origin,...(cookie?{Cookie:cookie}:{})},
@@ -217,4 +225,29 @@ test('managed group UI exercises real admission, roles, announcements and member
   await click('群聊');
   await accept();
   assert.equal(doc.querySelector('[aria-label="消息正文"]').value,'');
+
+  failNextContacts=true;
+  await click('新建群聊');
+  await until(()=>doc.body.textContent.includes('未能载入好友：暂时无法读取好友'),'friend directory unavailable');
+  await click('新建群聊');
+  await click('新建群聊');
+  const recoveredName=await until(()=>input('群聊名称'),'reopened group form');
+  recoveredName.value='补发邀请测试';
+  const recoveredBob=await until(()=>input('Bob'),'friend list recovered');
+  recoveredBob.checked=true;
+  failNextInvitation=true;
+  submit(recoveredName);
+  await until(()=>doc.body.textContent.includes('群聊已创建，1 个邀请未发出。'),'partial creation feedback');
+  assert.equal(recoveredName.value,'');
+  assert.equal(recoveredBob.checked,false);
+  await click('补发邀请测试');
+  await openMembers();
+  await click('邀请好友');
+  const retry=await until(()=>input('选择好友','select'),'retry invitation choices');
+  retry.value=bob.id;
+  submit(retry);
+  await until(()=>doc.body.textContent.includes('已发出邀请。'),'retry invitation sent');
+  const newRoom=doc.querySelector('.room[aria-current=true]').dataset.room;
+  assert.notEqual(newRoom,roomId);
+  assert.equal(invites(bob).filter(invite=>invite.roomId===newRoom).length,1);
 });

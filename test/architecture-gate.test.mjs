@@ -95,3 +95,13 @@ test('blocks adjacent imports outside the two exact runtime exceptions', t => {
   assert.deepEqual(violations.sort(),['im-realtime-npm-boundary','no-runtime-packages','no-runtime-packages',
     'server-attachments-boundary','server-runtime-boundary','storage-runtime-boundary']);
 });
+
+test('backend-local installation preserves the exact WebSocket package boundary', t => {
+  const result = cruiseFixture(t, {
+    'server/package.json': '{"type":"module","dependencies":{"ws":"1.0.0"}}',
+    'server/im-realtime.mjs': "import 'ws';",
+    'server/node_modules/ws/package.json': '{"main":"index.js"}',
+    'server/node_modules/ws/index.js': 'module.exports = 1;',
+  });
+  assert.deepEqual(result,{status:0,violations:[]});
+});

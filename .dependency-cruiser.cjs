@@ -4,7 +4,7 @@ const runtimes = {web:'frontend/public',frontendGateway:'frontend/gateway',serve
 const npmTypes=['npm','npm-dev','npm-optional','npm-peer','npm-bundled','npm-no-pkg','npm-unknown'];
 
 module.exports = {
-  options: { doNotFollow: { path: "^node_modules/ws/" } },
+  options: { doNotFollow: { path: "^(?:server/)?node_modules/ws/" } },
   forbidden: [
     ...Object.entries(runtimes).map(([runtime, directory]) => ({
       name: `${runtime}-runtime-boundary`,
@@ -34,7 +34,7 @@ module.exports = {
       name: 'im-realtime-npm-boundary',
       severity: 'error',
       from: { path: '^server/im-realtime\\.mjs$' },
-      to: { dependencyTypes: npmTypes, pathNot: '^node_modules/ws/index\\.js$' },
+      to: { dependencyTypes: npmTypes, pathNot: '^(?:server/)?node_modules/ws/index\\.js$' },
     },
     { name: 'no-unresolved', severity: 'error', from: {}, to: { couldNotResolve: true } },
     { name: 'no-cycles', severity: 'error', from: {}, to: { circular: true } },
