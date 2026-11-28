@@ -1,0 +1,54 @@
+{
+  "MessagePage": {
+    "messages": [
+      {
+        "id": "m1",
+        "roomId": "general",
+        "authorId": "owner",
+        "authorName": "Alice",
+        "authorKind": "human",
+        "body": "hello",
+        "mentions": [],
+        "replyTo": null,
+        "taskRef": null,
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ],
+    "nextCursor": "7",
+    "hasMore": false
+  },
+  "MessageReceipt": {
+    "message": {
+      "id": "m1",
+      "roomId": "general",
+      "authorId": "owner",
+      "authorName": "Alice",
+      "authorKind": "human",
+      "body": "hello",
+      "mentions": [],
+      "replyTo": null,
+      "taskRef": null,
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "MessageSend": {
+    "clientRequestId": "r1",
+    "body": "hello",
+    "mentions": []
+  },
+  "Error": {
+    "error": "Authentication required"
+  },
+  "ReadRequest": {
+    "cursor": "7"
+  },
+  "ReadReceipt": {
+    "roomId": "general",
+    "cursor": "7",
+    "unread": 0
+  },
+  "RealtimeEvent": {
+    "type": "room.changed",
+    "roomId": "general"
+  }
+}
