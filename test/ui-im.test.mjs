@@ -49,8 +49,24 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   substitute('localStorage',dom.window.localStorage);
   substitute('setInterval',()=>0);
   substitute('WebSocket',TestSocket);
-  substitute('navigator',{mediaDevices:{getUserMedia:async()=>{throw new Error('Microphone denied by fixture');}}});
-  substitute('MediaRecorder',{isTypeSupported:()=>true});
+  let microphoneAllowed=false;
+  let tracksStopped=0;
+  let recordedBytes=new Uint8Array([0x1a,0x45,0xdf,0xa3,0x00]);
+  const mockStream={getTracks:()=>[{stop(){tracksStopped++;}}]};
+  class TestRecorder extends EventTarget {
+    static isTypeSupported(type){return type==='audio/webm';}
+    constructor(stream,options){super();assert.equal(stream,mockStream);assert.equal(options.mimeType,'audio/webm');this.state='inactive';}
+    start(){this.state='recording';}
+    stop(){
+      this.state='inactive';
+      const dataEvent=new Event('dataavailable');
+      Object.defineProperty(dataEvent,'data',{value:new Blob([recordedBytes],{type:'audio/webm'})});
+      this.dispatchEvent(dataEvent);
+      this.dispatchEvent(new Event('stop'));
+    }
+  }
+  substitute('navigator',{mediaDevices:{getUserMedia:async()=>{if(!microphoneAllowed)throw new Error('Microphone denied by fixture');return mockStream;}}});
+  substitute('MediaRecorder',TestRecorder);
   let cookie, dropUploadReceipt=true;
   const uploads=[];
   let historyCalls=0;
@@ -136,6 +152,20 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   assert.deepEqual(invalidations,['general','general','general']);
   await click('录制语音');
   await waitFor(()=>text().includes('无法录音，请检查浏览器麦克风权限。'),'microphone permission feedback');
+  microphoneAllowed=true;
+  await click('录制语音');
+  await waitFor(()=>text().includes('正在录音'),'recording indicator');
+  await click('停止并发送语音');
+  const audio=await waitFor(()=>doc.querySelector('audio[aria-label="语音消息"]'),'voice message player');
+  assert.equal(tracksStopped,1);
+  assert.deepEqual(new Uint8Array(await (await nativeFetch(audio.src,{headers:{Cookie:cookie}})).arrayBuffer()),recordedBytes);
+  recordedBytes=new Uint8Array();
+  await click('录制语音');
+  await waitFor(()=>named('button','停止并发送语音'),'empty recording started');
+  await click('停止并发送语音');
+  await waitFor(()=>text().includes('录音太短，请重试。'),'empty recording feedback');
+  assert.equal(tracksStopped,2);
+  assert.equal(objects.size,1);
   await click('设置');
   await click('退出登录');
   await waitFor(()=>doc.querySelector('#login-token'),'logout returns to login');
