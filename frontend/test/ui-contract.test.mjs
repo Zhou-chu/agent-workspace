@@ -63,3 +63,23 @@ test('friend request actions never open a DM until explicit confirmation', () =>
     null,
   ]);
 });
+
+test('room catch-up preserves old entries and cursor when an empty terminal page arrives',async()=>{
+  const previous=[{id:'one',body:'stored'}];
+  assert.deepEqual(await collectRoomPages(async()=>({messages:[],hasMore:false}),'4',previous,()=>true),{messages:previous,nextCursor:'4'});
+  await assert.rejects(collectRoomPages(async()=>({messages:[],hasMore:true}),'4',previous,()=>true),/分页/);
+});
+
+test('switching conversation while page is in flight discards the response',async()=>{
+  let active=true;
+  const result=await collectRoomPages(async()=>{active=false;return {messages:[{id:'previous-room'}],nextCursor:'2',hasMore:false};},'1',[],()=>active);
+  assert.equal(result,null);
+});
+
+test('task links remain explicit and read cursors cannot be numeric',()=>{
+  assert.deepEqual(createChatPayload({body:' linked result ',taskRef:'task1'},'request'),{clientRequestId:'request',body:'linked result',mentions:[],taskRef:'task1'});
+  assert.throws(()=>createChatPayload({body:7},'request'),/消息/);
+  const foreground={active:true,focused:true,visible:true,conversationVisible:true,atBottom:true,thread:false,rendered:1};
+  assert.equal(visibleReadCursor({...foreground,cursor:12}),null);
+  assert.equal(visibleReadCursor({...foreground,cursor:'bad'}),null);
+});

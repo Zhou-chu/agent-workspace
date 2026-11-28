@@ -29,3 +29,8 @@ test('invitation review, recipient consent, and status notices are distinct', as
   assert.equal(inviteStatus('pending_review'),'等待管理员审核');
   assert.equal(inviteStatus('pending_acceptance'),'等待受邀人确认');
 });
+
+test('completed invitation states remain distinguishable',async()=>{
+  const {inviteStatus}=await import('../public/managed-groups.mjs');
+  assert.deepEqual(['accepted','rejected','declined','unknown'].map(inviteStatus),['已接受','审核未通过','已拒绝','状态未知']);
+});
