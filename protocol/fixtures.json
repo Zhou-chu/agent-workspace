@@ -50,5 +50,162 @@
   "RealtimeEvent": {
     "type": "room.changed",
     "roomId": "general"
+  },
+  "Session": {
+    "user": {
+      "id": "owner",
+      "kind": "human",
+      "name": "Owner",
+      "ownerId": null,
+      "enabled": true
+    },
+    "agents": [],
+    "imRealtime": true,
+    "managedGroups": true
+  },
+  "HumanProvision": {
+    "human": {
+      "id": "owner",
+      "kind": "human",
+      "name": "Owner",
+      "ownerId": null,
+      "enabled": true
+    },
+    "token": "synthetic-only"
+  },
+  "ContactList": {
+    "friends": [
+      {
+        "id": "u1",
+        "name": "Alice"
+      }
+    ],
+    "incoming": [],
+    "outgoing": []
+  },
+  "People": {
+    "people": [
+      {
+        "id": "u1",
+        "name": "Alice",
+        "status": "friend"
+      }
+    ]
+  },
+  "PersonReceipt": {
+    "person": {
+      "id": "u1",
+      "name": "Alice",
+      "status": "outgoing"
+    }
+  },
+  "Rooms": {
+    "rooms": [
+      {
+        "id": "g1",
+        "name": "Demo group",
+        "kind": "group",
+        "managed": true,
+        "unread": 0
+      }
+    ]
+  },
+  "RoomReceipt": {
+    "room": {
+      "id": "g1",
+      "name": "Demo group",
+      "kind": "group",
+      "managed": true,
+      "unread": 0
+    }
+  },
+  "GroupDetail": {
+    "room": {
+      "id": "g1",
+      "name": "Demo group",
+      "kind": "group",
+      "managed": true,
+      "unread": 0
+    },
+    "role": "owner",
+    "members": [
+      {
+        "id": "owner",
+        "displayName": "Owner",
+        "role": "owner"
+      }
+    ]
+  },
+  "GroupInvites": {
+    "invites": [
+      {
+        "id": "i1",
+        "roomId": "g1",
+        "roomName": "Demo group",
+        "userId": "u1",
+        "userName": "Alice",
+        "inviterId": "owner",
+        "inviterName": "Owner",
+        "status": "pending_acceptance"
+      }
+    ]
+  },
+  "GroupInviteReceipt": {
+    "invite": {
+      "id": "i1",
+      "roomId": "g1",
+      "roomName": "Demo group",
+      "userId": "u1",
+      "userName": "Alice",
+      "inviterId": "owner",
+      "inviterName": "Owner",
+      "status": "pending_acceptance"
+    }
+  },
+  "GroupMemberReceipt": {
+    "roomId": "g1",
+    "userId": "u1"
+  },
+  "Announcements": {
+    "announcements": [
+      {
+        "id": "a1",
+        "authorId": "owner",
+        "text": "Welcome",
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ]
+  },
+  "AnnouncementReceipt": {
+    "announcement": {
+      "id": "a1",
+      "authorId": "owner",
+      "text": "Welcome",
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "GroupInviteAction": {
+    "action": "accept"
+  },
+  "GroupMemberAction": {
+    "action": "remove"
+  },
+  "Login": {
+    "token": "synthetic-only"
+  },
+  "Name": {
+    "name": "Alice"
+  },
+  "HumanId": {
+    "humanId": "u1"
+  },
+  "InviteUser": {
+    "userId": "u1"
+  },
+  "AnnouncementInput": {
+    "text": "Welcome"
+  },
+  "Ok": {
+    "ok": true
   }
 }

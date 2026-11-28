@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentchat.example/protocol/v0.1/schemas.json",
+  "$id": "https://agentchat.example/protocol/v0.2/schemas.json",
   "$defs": {
     "Attachment": {
       "type": "object",
@@ -301,6 +301,506 @@
           ],
           "additionalProperties": false
         }
+      ]
+    },
+    "Actor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "agent"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "ownerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "ownerId",
+        "enabled"
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "ContactPerson": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "none",
+            "incoming",
+            "outgoing",
+            "friend"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status"
+      ]
+    },
+    "ContactList": {
+      "type": "object",
+      "properties": {
+        "friends": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        },
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        }
+      },
+      "required": [
+        "friends",
+        "incoming",
+        "outgoing"
+      ]
+    },
+    "People": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContactPerson"
+          }
+        }
+      },
+      "required": [
+        "people"
+      ]
+    },
+    "PersonReceipt": {
+      "type": "object",
+      "properties": {
+        "person": {
+          "$ref": "#/$defs/ContactPerson"
+        }
+      },
+      "required": [
+        "person"
+      ]
+    },
+    "HumanId": {
+      "type": "object",
+      "properties": {
+        "humanId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "humanId"
+      ]
+    },
+    "Name": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Login": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ]
+    },
+    "Session": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/$defs/Actor"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Actor"
+          }
+        },
+        "imRealtime": {
+          "type": "boolean"
+        },
+        "managedGroups": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "user",
+        "agents"
+      ]
+    },
+    "Ok": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ]
+    },
+    "HumanProvision": {
+      "type": "object",
+      "properties": {
+        "human": {
+          "$ref": "#/$defs/Actor"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "human",
+        "token"
+      ]
+    },
+    "Room": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "direct",
+            "group"
+          ]
+        },
+        "peer": {
+          "$ref": "#/$defs/Person"
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Rooms": {
+      "type": "object",
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Room"
+          }
+        }
+      },
+      "required": [
+        "rooms"
+      ]
+    },
+    "RoomReceipt": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "$ref": "#/$defs/Room"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    },
+    "GroupMember": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "displayName",
+        "role"
+      ]
+    },
+    "GroupDetail": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "$ref": "#/$defs/Room"
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupMember"
+          }
+        }
+      },
+      "required": [
+        "room",
+        "role",
+        "members"
+      ]
+    },
+    "InviteUser": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId"
+      ]
+    },
+    "GroupInvite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "roomId": {
+          "type": "string"
+        },
+        "roomName": {
+          "type": "string"
+        },
+        "inviterId": {
+          "type": "string"
+        },
+        "inviterName": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending_review",
+            "pending_acceptance",
+            "accepted",
+            "rejected",
+            "declined"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "roomName",
+        "inviterId",
+        "inviterName",
+        "userId",
+        "userName",
+        "status"
+      ]
+    },
+    "GroupInvites": {
+      "type": "object",
+      "properties": {
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupInvite"
+          }
+        }
+      },
+      "required": [
+        "invites"
+      ]
+    },
+    "GroupInviteReceipt": {
+      "type": "object",
+      "properties": {
+        "invite": {
+          "$ref": "#/$defs/GroupInvite"
+        }
+      },
+      "required": [
+        "invite"
+      ]
+    },
+    "GroupInviteAction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": [
+            "approve",
+            "reject",
+            "accept",
+            "decline"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "GroupMemberAction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": [
+            "promote",
+            "demote",
+            "transfer",
+            "remove"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "GroupMemberReceipt": {
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "roomId",
+        "userId"
+      ]
+    },
+    "AnnouncementInput": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "Announcement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "text",
+        "createdAt"
+      ]
+    },
+    "Announcements": {
+      "type": "object",
+      "properties": {
+        "announcements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Announcement"
+          }
+        }
+      },
+      "required": [
+        "announcements"
+      ]
+    },
+    "AnnouncementReceipt": {
+      "type": "object",
+      "properties": {
+        "announcement": {
+          "$ref": "#/$defs/Announcement"
+        }
+      },
+      "required": [
+        "announcement"
       ]
     }
   }

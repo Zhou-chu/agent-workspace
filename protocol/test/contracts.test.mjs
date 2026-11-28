@@ -26,3 +26,14 @@ test('OpenAPI references shared schemas for the first independently verified sli
   assert.equal(api.paths[base].post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/MessageSend');
   assert.equal(api.paths[base].post.responses['201'].content['application/json'].schema.$ref,'./schemas.json#/$defs/MessageReceipt');
 });
+test('human session and contact/group contracts share real fields',async()=>{
+  const {validate}=await import('../index.mjs');
+  assert.equal(validate('ContactList',{friends:[{id:'u',name:'Alice'}],incoming:[],outgoing:[]}).valid,true);
+  assert.equal(validate('ContactList',{friends:[],incoming:[]}).valid,false);
+  assert.equal(validate('GroupMemberAction',{action:'remove'}).valid,true);
+  assert.equal(validate('GroupMemberAction',{action:'approve'}).valid,false);
+  assert.equal(validate('GroupInviteAction',{action:'approve'}).valid,true);
+  assert.equal(validate('GroupInviteAction',{action:'transfer'}).valid,false);
+  const api=await fixture('openapi.json');
+  for(const path of ['/api/login','/api/session','/api/contacts','/api/direct','/api/im/groups','/api/im/groups/{roomId}/invites/{inviteId}']) assert.ok(api.paths[path],path);
+});
