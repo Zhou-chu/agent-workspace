@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node gateway/index.mjs",
     "build": "node build.mjs",
+    "build:preview": "node build-preview.mjs",
     "test": "node --test \"test/*.test.mjs\""
   }
 }

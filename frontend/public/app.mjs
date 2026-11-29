@@ -1,3 +1,4 @@
+import { api, previewMode } from './api-client.mjs';
 import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
@@ -69,7 +70,7 @@ function stopRealtime() {
   socket?.close();
 }
 function startRealtime() {
-  if(!state.session?.imRealtime||imSocket||typeof WebSocket!=='function') return;
+  if(previewMode||!state.session?.imRealtime||imSocket||typeof WebSocket!=='function') return;
   const url=new URL('/ws',document.URL);
   url.protocol=url.protocol==='https:'?'wss:':'ws:';
   const socket=imSocket=new WebSocket(url);
@@ -103,21 +104,6 @@ function startRealtime() {
     imSocket=undefined;
     if(state.session?.imRealtime) imRetry=setTimeout(startRealtime,Math.min(3000,200*2**failures++));
   });
-}
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: 'same-origin', cache: 'no-store', method: options.method ?? 'GET',
-    headers: options.headers ?? (options.data ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' }),
-    body: options.raw ?? (options.data ? JSON.stringify(options.data) : undefined),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = new Error(data?.error ?? `服务返回 ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  if (!data) throw new Error('服务返回了无法读取的内容');
-  return data;
 }
 function post(path, data) { return api(path, { method: 'POST', data }); }
 function humanTime(value) {
@@ -158,6 +144,13 @@ function mountLogin(text = '') {
   state.mobile = false;
   const info = notice('alert');
   info.textContent = text;
+  if (previewMode) {
+    root.replaceChildren(el('section', { class: 'login', 'aria-label': '演示会话' },
+      el('div', { class: 'stack' }, el('h1', {}, '演示会话已结束'),
+        el('p', {role:'alert'}, text || '这是纯前端演示，不需要访问密钥。'),
+        el('a', {href:'/'}, '重新打开演示'))));
+    return;
+  }
   const input = el('input', { id: 'login-token', type: 'password', autocomplete: 'current-password', required: '', spellcheck: 'false' });
   const submit = el('button', { class: 'primary', type: 'submit' }, '登录');
   const form = el('form', { onsubmit: async event => {
@@ -821,7 +814,7 @@ async function chatPage(target, epoch) {
         mediaStatus.textContent='无法录音，请检查浏览器麦克风权限。';
       } finally {record.disabled=false;}
     },{class:'subtle'});
-    const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
+    const mediaControls=state.session.imRealtime && !previewMode ? el('div',{class:'media-controls'},
       mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
       mediaPicker('发送文件','file'),record,mediaStatus) : null;
     const form = el('form', { class: 'composer', onkeydown: event => {
