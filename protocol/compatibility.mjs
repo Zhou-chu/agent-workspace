@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 const methods=new Set(['get','put','post','delete','options','head','patch','trace']);
-const ordered=value=>Array.isArray(value)?value.map(ordered):value!==null&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,ordered(value[key])])):value;
+const ordered=value=>Array.isArray(value)?value.map(ordered):value!==null&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort((left,right)=>left<right?-1:left>right?1:0).map(key=>[key,ordered(value[key])])):value;
 const hash=value=>createHash('sha256').update(JSON.stringify(ordered(value))).digest('hex');
 export function protocolEntries(api,schema){
   const entries={};
