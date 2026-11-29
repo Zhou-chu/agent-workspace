@@ -49,3 +49,8 @@ npm --prefix e2e test
 
 - `node --test test/core-im-groups.test.mjs test/api-im-groups.test.mjs`：两段确认、当前角色、转让／移除／离开、公告、重启持久化、旧路由与私聊边界、实时成员撤销。
 - Playwright 第三场景用三个独立浏览器会话覆盖：创建和邀友、普通成员提请审核、受邀人接受、公告可见、管理员权限边界、群主转让、第三位成员被移出后的页面撤销。实际结果以对应 CI 为准。
+
+### Strict unit-test baseline (issue #12)
+Run `node scripts/unit-inventory.mjs` to audit the explicit tracked test-file classification and execute only the eight unit-test files. Component, API/database/filesystem integration, and Playwright tests remain separate and are not counted toward this baseline. New tracked test files must receive a classification before this command can run. The prior mixed LCOV workflow remains unchanged.
+
+Node's native report only includes loaded source files; its percentage is **not** whole-project unit coverage. On candidate d76e7c1 the classified suite passed 51 tests, with loaded-file line 52.95%, branch 83.63%, and function 74.04%. Unloaded application modules are not counted by that report; the strict 90% gate remains unmet. The next stage must account for every executable source file, including untouched files, before enforcing a whole-project threshold.
