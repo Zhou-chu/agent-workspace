@@ -10,8 +10,8 @@ const state = {
   cursor: null, items: [], hasMore: false, epoch: 0, pending: false,
 };
 const navigation = [
-  ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
-  ['decisions', '待处理'], ['settings', '设置'],
+  ['chat', '群聊'], ['decisions', '待处理'], ['tasks', '项目任务'],
+  ['agents', 'Agent 与设备'], ['settings', '设置'],
 ];
 const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const messageTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -50,6 +50,15 @@ function iconButton(label, glyph, action, attrs = {}, withText = false) {
 function brandMark() { return el('div', { class: 'brand', 'aria-hidden': 'true' }, icon('home')); }
 function notice(role = 'status') { return el('div', { class: 'notice', role }); }
 function field(label, input) { return el('label', {}, label, input); }
+function inlineMessage(body) {
+  const parts=body.split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g);
+  return parts.map(part=>{
+    if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)return el('strong',{},part.slice(2,-2));
+    if(part.startsWith('*')&&part.endsWith('*')&&part.length>2)return el('em',{},part.slice(1,-1));
+    if(part.startsWith('`')&&part.endsWith('`')&&part.length>2)return el('code',{},part.slice(1,-1));
+    return document.createTextNode(part);
+  });
+}
 function requestId() {
   return globalThis.crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 }
@@ -134,6 +143,7 @@ function mountLogin(text = '') {
   state.stopRecording=undefined;
   state.session = null;
   state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
+  state.filterRooms=state.showRooms=undefined;
   state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
   state.items = [];
   state.rooms = [];
@@ -141,6 +151,9 @@ function mountLogin(text = '') {
   state.thread = null;
   feedPositions.clear();
   drafts.clear();
+  starredRooms.clear();
+  collapsedSections.clear();
+  roomScope='all';workspaceQuery='';
   state.mobile = false;
   const info = notice('alert');
   info.textContent = text;
@@ -181,24 +194,46 @@ async function bootstrap() {
 let panel;
 let shell;
 const navControls = new Map();
+const starredRooms = new Set();
+const collapsedSections = new Set();
+let roomScope = 'all';
+let workspaceQuery = '';
+let workspaceSearch;
 function frame(page) {
   if (!shell?.isConnected) {
     navControls.clear();
     panel = el('section', { class: 'view' });
-    const nav = el('nav', { class: 'nav', 'aria-label': '工作台导航' }, brandMark());
+    const nav = el('nav', { class: 'nav', 'aria-label': '工作台导航' });
+    workspaceSearch = el('input',{type:'search','aria-label':'搜索会话',placeholder:'搜索会话',oninput:()=>{
+      workspaceQuery=workspaceSearch.value;
+      roomScope='all';
+      if(state.page==='chat'){state.filterRooms?.();state.showRooms?.();}
+      else void changePage('chat');
+    }});
+    const top=el('header',{class:'workspace-top'},el('div',{class:'top-brand'},brandMark(),el('strong',{},'AgentChat')),
+      el('label',{class:'workspace-search'},icon('search'),workspaceSearch),
+      el('span',{class:'top-account',title:state.session.user.name},Array.from(state.session.user.name)[0]??'·'));
+    const openChats=scope=>{
+      roomScope=scope;workspaceQuery='';workspaceSearch.value='';
+      if(state.page==='chat'){state.filterRooms?.();state.showRooms?.();}
+      else void changePage('chat');
+    };
     for (const [id, label] of navigation) {
       if(state.session.imRealtime && state.session.user.id!=='owner'&&!['chat','settings'].includes(id)) continue;
-      const control = iconButton(label, id, () => changePage(id), { class: 'rail-button rail-' + id }, true);
+      const control = iconButton(label, id==='chat'?'home':id, () => id==='chat'?openChats('all'):changePage(id), { class: 'rail-button rail-' + id }, true);
+      if(id==='agents') control.querySelector('span').textContent='Agent';
       navControls.set(id, control);
       nav.append(control);
+      if(id==='chat'){const dm=iconButton('私聊','chat',()=>openChats('direct'),{class:'rail-button rail-direct'},true);nav.append(dm);}
     }
-    shell = el('div', { class: 'shell' }, nav, panel);
+    shell = el('div', { class: 'shell' }, top, nav, panel);
     root.replaceChildren(shell);
   }
   for (const [id, item] of navControls) {
     if (id === page) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
+  if(page!=='chat')shell.querySelector('.rail-direct')?.removeAttribute('aria-current');
   panel.setAttribute('aria-label', navigation.find(row => row[0] === page)[1]);
   panel.dataset.page = page;
   panel.scrollTop = 0;
@@ -212,6 +247,7 @@ async function changePage(page) {
   state.stopRecording?.();
   state.stopRecording=undefined;
   state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
+  state.filterRooms=state.showRooms=undefined;
   state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
   const target = frame(page);
   try {
@@ -362,12 +398,17 @@ async function chatPage(target, epoch) {
       void refreshRooms();
     }) : null;
   const rooms = el('aside', { class: 'room-list', 'aria-label': modern ? '会话列表' : '群聊列表' },
-    el('div', { class: 'workspace-masthead' }, el('span', { class: 'overline' }, '工作台'), el('h2', {}, 'AgentChat')),
+    el('div', { class: 'workspace-masthead' }, el('h2', {}, '会话')),
     el('section', { class: 'room-index' }, roomHead, roomCreate, contacts?.panel, groupInvites?.panel, roomRows),
     el('div', { class: 'workspace-account' }, el('div', { class: 'workspace-account-mark', 'aria-hidden': 'true' },
       Array.from(state.session.user.name)[0] ?? '·'), el('span', {}, state.session.user.name)));
   const chat = el('div', { class: 'chat' }, rooms);
   target.replaceChildren(chat);
+  const roomSearch=el('input',{type:'search','aria-label':'筛选会话',placeholder:'筛选会话',oninput:()=>{workspaceQuery=roomSearch.value;workspaceSearch.value=workspaceQuery;paintRooms();}});
+  rooms.querySelector('.workspace-masthead').append(el('label',{class:'room-search'},icon('search'),roomSearch));
+  roomSearch.value=workspaceQuery;
+  state.filterRooms=()=>{roomSearch.value=workspaceQuery;paintRooms();};
+  state.showRooms=()=>{state.mobile=false;chat.dataset.mobile='rooms';};
   function selectRoom(id) {
     state.roomId = id;
     state.thread = null;
@@ -378,8 +419,14 @@ async function chatPage(target, epoch) {
   }
   const activeChat = () => chat.isConnected && state.page==='chat';
   function paintRooms() {
+    const dmRail=shell.querySelector('.rail-direct');
+    if(roomScope==='direct')dmRail?.setAttribute('aria-current','page');else dmRail?.removeAttribute('aria-current');
+    if(roomScope==='direct')navControls.get('chat')?.removeAttribute('aria-current');
+    else navControls.get('chat')?.setAttribute('aria-current','page');
     const focused = roomRows.contains(document.activeElement) ? document.activeElement.dataset.room : null;
-    roomRows.replaceChildren(...state.rooms.map((room,index) => {
+    const query=workspaceQuery.trim().toLocaleLowerCase();
+    const visible=state.rooms.filter(room=>(roomScope!=='direct'||room.kind==='direct')&&(room.peer?.name??room.name).toLocaleLowerCase().includes(query));
+    const roomNode=(room,index) => {
       const unread = Number.isSafeInteger(room.unread) && room.unread>0 ? room.unread : 0;
       const badgeId = 'chat-unread-'+index;
       const name = room.peer?.name ?? room.name;
@@ -389,7 +436,19 @@ async function chatPage(target, epoch) {
       }, true);
       if(unread) control.append(el('span',{class:'room-unread','data-unread':unread, 'aria-hidden':'true'},unread>99?'99+':String(unread)));
       return el('div',{},control,unread?el('span',{id:badgeId,hidden:''},unread+' 条未读消息'):null);
+    };
+    const grouped=[
+      ['已收藏',visible.filter(room=>starredRooms.has(room.id))],
+      ['频道',visible.filter(room=>room.kind!=='direct'&&!starredRooms.has(room.id))],
+      ['私聊',visible.filter(room=>room.kind==='direct'&&!starredRooms.has(room.id))]
+    ];
+    roomRows.replaceChildren(...grouped.filter(([,items])=>items.length).map(([label,items])=>{
+      const section=el('details',{class:'room-group',open:collapsedSections.has(label)?null:'',ontoggle:event=>{
+        if(event.currentTarget.open)collapsedSections.delete(label);else collapsedSections.add(label);
+      }},el('summary',{},label),...items.map(room=>roomNode(room,state.rooms.indexOf(room))));
+      return section;
     }));
+    if(state.rooms.length&&!visible.length) roomRows.append(el('p',{class:'empty'},'没有匹配的会话。'));
     if(focused) [...roomRows.querySelectorAll('button')].find(control=>control.dataset.room===focused)?.focus({preventScroll:true});
     if (!state.rooms.length) roomRows.append(el('p', { class: 'empty' }, modern?'暂无会话。':'此账户没有可访问的群聊。'));
   }
@@ -555,6 +614,18 @@ async function chatPage(target, epoch) {
     }
     const toggle = iconButton('@ 选择成员', 'at', () => setMentionPicker(choices.hidden, true),
       { class: 'composer-mention', 'aria-controls': 'mention-picker', 'aria-expanded': 'false' });
+    function wrapSelection(mark){
+      const start=input.selectionStart,end=input.selectionEnd;
+      const content=input.value.slice(start,end);
+      if(input.value.length+mark.length*2>10000)return;
+      input.setRangeText(mark+content+mark,start,end,'select');
+      input.setSelectionRange(start+mark.length,end+mark.length);
+      draft.body=input.value;input.focus();
+    }
+    const formatting=el('div',{class:'composer-format','aria-label':'消息格式'},
+      button('B',()=>wrapSelection('**'),{class:'format-button format-bold','aria-label':'粗体',title:'粗体'}),
+      button('I',()=>wrapSelection('*'),{class:'format-button format-italic','aria-label':'斜体',title:'斜体'}),
+      button('</>',()=>wrapSelection('`'),{class:'format-button format-code','aria-label':'行内代码',title:'行内代码'}));
     const submit = el('button', { type: 'submit', class: 'primary send-button', title: '发送（Ctrl / ⌘ + Enter）' }, el('span', {}, '发送'), icon('send'));
     let members = [];
     const agentsById = new Map([state.session.user, ...(state.session.agents ?? [])].map(item => [item.id, item]));
@@ -597,7 +668,7 @@ async function chatPage(target, epoch) {
         content.append(el('p',{class:'muted'},'消息已撤回'));
         return el('li',{class:'message','data-message':message.id},content);
       }
-      if(message.body) content.append(el('p', { class: 'body' }, message.body));
+      if(message.body) content.append(el('p', { class: 'body' }, ...inlineMessage(message.body)));
       if(message.attachment) {
         const {kind,name}=message.attachment;
         const src=path+'/'+encodeURIComponent(message.id)+'/attachment';
@@ -850,8 +921,8 @@ async function chatPage(target, epoch) {
           info.textContent = `未确认发送：${error.message}。保持内容不变重试不会重复创建消息。`;
         }
       } finally { submit.disabled = false; }
-    } }, el('div', { class: 'composer-context' }, reply, selected, choices), mediaControls,
-      el('div', { class: 'composer-field' }, input, el('div', { class: 'composer-actions' }, direct||managed?null:toggle, submit)));
+    } }, el('div', { class: 'composer-context' }, reply, selected, choices),
+      el('div', { class: 'composer-field' }, formatting, input, el('div', { class: 'composer-actions' }, mediaControls, direct||managed?null:toggle, submit)));
     const heading = el('h1', { tabindex: '-1' }, thread ? '线程' : room.name);
     const group=managed ? createManagedMemberPanel(managedUI,{
       userId:state.session.user.id,roomId:room.id,active:()=>marker===state.epoch,onLeave:discardManagedRoom,
@@ -896,11 +967,47 @@ async function chatPage(target, epoch) {
     const headingBox = el('div', { class: 'conversation-title' },
       thread ? el('span', { class: 'overline' }, room.name) : null,
       el('div', { class: 'conversation-heading' }, icon(thread ? 'thread' : direct?'chat':'hash'), heading));
+    const star=iconButton('收藏会话','star',()=>{
+      if(starredRooms.has(room.id)) starredRooms.delete(room.id);else starredRooms.add(room.id);
+      star.setAttribute('aria-pressed',String(starredRooms.has(room.id)));paintRooms();
+    },{class:'icon-button','aria-pressed':String(starredRooms.has(room.id))});
     const bar = el('header', { class: 'conversation-bar' },
       el('div', { class: 'conversation-bar-inner' }, back, threadBack, headingBox,
-        el('div', { class: 'header-actions' }, direct?null:memberButton, iconButton('刷新', 'refresh', () => refresh(true), { class: 'icon-button' }))));
+        el('div', { class: 'header-actions' }, star,direct?null:memberButton, iconButton('刷新', 'refresh', () => refresh(true), { class: 'icon-button' }))));
+    const searchPanel=el('section',{class:'member-panel',hidden:'','aria-label':'搜索当前会话'});
+    const messageQuery=el('input',{type:'search','aria-label':'搜索已加载消息',placeholder:'搜索已加载消息',oninput:paintSearch});
+    const matches=el('div',{class:'search-results'});
+    function paintSearch(){
+      const q=messageQuery.value.trim().toLocaleLowerCase();
+      const found=q?state.items.filter(item=>!item.retractedAt&&(item.body??'').toLocaleLowerCase().includes(q)):[];
+      matches.replaceChildren(...found.map(item=>button((item.authorName??'成员')+'：'+item.body,()=>{
+        searchPanel.hidden=true;
+        searchButton.setAttribute('aria-expanded','false');
+        [...feed.querySelectorAll('[data-message]')].find(node=>node.dataset.message===item.id)?.scrollIntoView({block:'center'});
+      },{class:'search-result subtle'})));
+      if(q&&!found.length)matches.append(el('p',{class:'muted'},'已加载的消息中没有匹配结果。'));
+    }
+    searchPanel.append(messageQuery,matches);
+    const searchButton=iconButton('搜索当前会话','search',()=>{
+      searchPanel.hidden=!searchPanel.hidden;
+      searchButton.setAttribute('aria-expanded',String(!searchPanel.hidden));
+      if(!searchPanel.hidden){paintSearch();messageQuery.focus();}
+    },{class:'icon-button','aria-expanded':'false'});
+    bar.querySelector('.header-actions').prepend(searchButton);
+    const filePanel=el('section',{class:'member-panel',hidden:'','aria-label':'当前会话文件'});
+    const messageTab=button('消息',()=>setFiles(false),{class:'conversation-tab','aria-pressed':'true'});
+    const fileTab=button('文件',()=>setFiles(true),{class:'conversation-tab','aria-pressed':'false'});
+    function setFiles(open){
+      filePanel.hidden=!open;
+      messageTab.setAttribute('aria-pressed',String(!open));
+      fileTab.setAttribute('aria-pressed',String(open));
+      if(!open)return;
+      const files=state.items.filter(item=>item.attachment&&!item.retractedAt);
+      filePanel.replaceChildren(el('h2',{},'已加载消息中的文件'),...(files.length?files.map(item=>el('p',{},el('a',{href:path+'/'+encodeURIComponent(item.id)+'/attachment',download:''},item.attachment.name??'附件'))):[el('p',{class:'muted'},'暂无附件。')]));
+    }
+    bar.append(el('div',{class:'conversation-tabs'},messageTab,fileTab));
     const conversation = el('article', { class: 'conversation' }, bar,
-      el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
+      el('div', { class: 'conversation-context' }, info, searchPanel, filePanel, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
     chat.append(conversation);
     paintMentions(); paintReply();
     refresh(true);

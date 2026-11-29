@@ -49,3 +49,7 @@ npm --prefix e2e test
 
 - `node --test test/core-im-groups.test.mjs test/api-im-groups.test.mjs`：两段确认、当前角色、转让／移除／离开、公告、重启持久化、旧路由与私聊边界、实时成员撤销。
 - Playwright 第三场景用三个独立浏览器会话覆盖：创建和邀友、普通成员提请审核、受邀人接受、公告可见、管理员权限边界、群主转让、第三位成员被移出后的页面撤销。实际结果以对应 CI 为准。
+
+## 工作区布局预览
+
+`npm --prefix frontend test`、`npm --prefix frontend run build:preview` 及 `npm --prefix frontend run build` 验证前端静态产物。运行 `cd e2e && npx playwright test preview.spec.mjs`，覆盖会话搜索／分类／收藏、私聊切换、已加载消息检索、文件空状态、格式及发送撤回、设置与移动返回。附带 1440×900、1024×768、390×844 的模拟预览截图（不使用真实账户或服务器）。`human-im.spec.mjs` 保留真实拆分应用对临时本地数据的聊天、媒体、好友、群管理和 WebSocket 验证。

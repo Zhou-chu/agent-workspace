@@ -45,7 +45,7 @@ test('empty, one transient error, expiry, and unspecified operations remain visi
   assert.deepEqual(await createPreviewApi('empty')('/api/rooms'),{rooms:[]});
   const errors=createPreviewApi('error');
   await assert.rejects(errors('/api/rooms'),{status:503});
-  assert.equal((await errors('/api/rooms')).rooms.length,2);
+  assert.equal((await errors('/api/rooms')).rooms.length,4);
   await assert.rejects(createPreviewApi('expired')('/api/session'),{status:401});
   const api=createPreviewApi();
   await assert.rejects(api('/api/humans',{method:'POST',data:{name:'someone'}}),{status:501});

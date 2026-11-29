@@ -5,6 +5,8 @@ const me = {id:'owner',kind:'human',name:'演示用户',ownerId:null,enabled:tru
 const peer = {id:'demo-peer',kind:'human',name:'林同学（示例）',ownerId:null,enabled:true};
 const agent = {id:'demo-agent',kind:'agent',name:'整理助手（模拟）',ownerId:me.id,enabled:true};
 const room = {id:'demo-group',name:'产品讨论（示例）',kind:'group',managed:true,unread:0};
+const projectRoom={id:'demo-project',name:'项目协作（示例）',kind:'group',managed:false,unread:2};
+const designRoom={id:'demo-design',name:'设计评审（示例）',kind:'group',managed:false,unread:0};
 const direct = {id:'demo-direct',name:peer.name,kind:'direct',peer:{id:peer.id,name:peer.name},unread:0};
 const message = (id,roomId,author,body,createdAt=stamp)=>({
   id,roomId,authorId:author.id,authorName:author.name,authorKind:author.kind,body,mentions:[],replyTo:null,taskRef:null,createdAt,
@@ -15,10 +17,15 @@ function error(status,text) { return Object.assign(new Error(text),{status}); }
 export function createPreviewApi(scenario='normal') {
   let session = scenario!=='expired';
   let failed = scenario==='error';
-  const rooms = scenario==='empty'?[]:[room,direct].map(value=>structuredClone(value));
+  const rooms = scenario==='empty'?[]:[room,projectRoom,designRoom,direct].map(value=>structuredClone(value));
   const rows = scenario==='empty'?[]:[
     message('demo-message-1',room.id,peer,'这里是设计验收区，示例消息不会发送给任何真实用户。'),
     message('demo-message-2',room.id,agent,'这是预置的模拟回复，不代表 Agent 已接入。'),
+    message('demo-message-4',room.id,peer,'这轮先统一工作区的导航和会话布局。项目进度放在频道里，私聊留给直接沟通。','2026-11-28T12:06:00.000Z'),
+    message('demo-message-5',room.id,agent,'建议把工作区搜索放在顶栏，保留频道内消息搜索。文件、成员和线程按需打开，不占用主消息流。','2026-11-28T12:08:00.000Z'),
+    message('demo-message-6',room.id,peer,'好的，先用桌面和平板验证阅读空间，再检查手机上切换会话、回复以及返回列表。','2026-11-28T12:12:00.000Z'),
+    message('demo-message-7',projectRoom.id,peer,'这里集中记录示例项目进展。','2026-11-28T12:15:00.000Z'),
+    message('demo-message-8',designRoom.id,peer,'欢迎在此讨论界面布局。','2026-11-28T12:15:00.000Z'),
     message('demo-message-3',direct.id,peer,'你好！可以试用私聊、发送与撤回。'),
   ];
   const tasks = scenario==='empty'?[]:[{id:'demo-task',roomId:room.id,title:'确认前端布局',description:'检查桌面和窄屏布局。',assigneeId:null,status:'open',version:1,createdAt:stamp,dependencyIds:[]}];
