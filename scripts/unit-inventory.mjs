@@ -11,6 +11,6 @@ const unit=tracked.filter(path=>entries[path]==='unit');
 console.log('Test layers:',Object.fromEntries([...layers].map(layer=>[layer,tracked.filter(p=>entries[p]===layer).length])));
 if (!unit.length) throw new Error('No independently classified unit tests');
 const coverageIncludes=['server/*.mjs','frontend/public/*.mjs','frontend/gateway/*.mjs','frontend/build.mjs','connector/*.mjs','deploy/*.mjs','scripts/*.mjs','storage/index.mjs','protocol/*.mjs'];
-const result=spawnSync(process.execPath,['--test','--experimental-test-coverage',...coverageIncludes.map(p=>'--test-coverage-include='+p),...unit],{stdio:'inherit'});
+const result=spawnSync(process.execPath,['node_modules/c8/bin/c8.js','--all','--extension=.mjs',...coverageIncludes.map(p=>'--include='+p),'--exclude=**/*.test.mjs','--reporter=text','--reporter=json-summary','--reports-dir=coverage/strict-unit','--check-coverage','--lines=90','--branches=90',process.execPath,'--test',...unit],{stdio:'inherit'});
 if(result.error)throw result.error;
 process.exitCode=result.status??1;
