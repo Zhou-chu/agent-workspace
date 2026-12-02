@@ -13,6 +13,7 @@
   "protocol/test/compatibility.test.mjs": "unit",
   "protocol/test/contracts.test.mjs": "unit",
   "server/test/backend.test.mjs": "integration",
+  "storage/test/configuration.test.mjs": "unit",
   "storage/test/local.test.mjs": "integration",
   "test/api-boundaries.test.mjs": "integration",
   "test/api-im-contacts.test.mjs": "integration",
