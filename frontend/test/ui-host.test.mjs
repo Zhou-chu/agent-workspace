@@ -24,3 +24,9 @@ test('unacknowledged requests reuse the same id until success', () => {
   assert.equal(nextCheckRequestId(undefined, () => 'first'), 'first');
   assert.equal(nextCheckRequestId('first', () => { throw new Error('must reuse'); }), 'first');
 });
+
+test('unknown check status remains unknown and online host has its explicit label', () => {
+  assert.equal(checkStatus('unrecognized'), '未知');
+  assert.equal(hostStatus('online'), '在线');
+  assert.equal(nextCheckRequestId(null, () => 'new'), 'new');
+});

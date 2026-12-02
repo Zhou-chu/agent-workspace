@@ -2,6 +2,7 @@
   "e2e/human-im.spec.mjs": "e2e",
   "frontend/test/build.test.mjs": "integration",
   "frontend/test/gateway.test.mjs": "integration",
+  "frontend/test/icons.test.mjs": "unit",
   "frontend/test/managed-groups.test.mjs": "unit",
   "frontend/test/ui-contract.test.mjs": "unit",
   "frontend/test/ui-host.test.mjs": "unit",
