@@ -69,3 +69,14 @@ export function messagePresentation(message) {
     datetime: valid ? date.toISOString() : null,
   };
 }
+
+/** Produce feed rows in existing order; each message is formatted exactly once. */
+export function* messageFeedRows(messages) {
+  let previousDay;
+  for (const message of messages) {
+    const presentation = messagePresentation(message);
+    const day = presentation.day && presentation.day !== previousDay ? presentation.day : null;
+    previousDay = presentation.day;
+    yield {message, presentation, day};
+  }
+}

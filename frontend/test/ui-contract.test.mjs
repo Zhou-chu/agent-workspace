@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -117,4 +117,23 @@ test('historical sender data is displayed when present and missing time is not d
   });
   assert.equal(messagePresentation({authorName:'😀'}).avatar,'😀');
   assert.equal(messagePresentation({authorName:'  '}).avatar,'·');
+});
+
+test('feed day dividers preserve message order and group adjacent messages on the same day',()=>{
+  const messages=[
+    {id:'a',createdAt:'2026-12-01T12:00:00',authorName:'Alice'},
+    {id:'b',createdAt:'2026-12-01T13:00:00',authorName:'Bob'},
+    {id:'c',createdAt:'2026-12-02T12:00:00',authorName:'Alice'},
+  ];
+  const rows=[...messageFeedRows(messages)];
+  assert.deepEqual(rows.map(row=>row.message),messages);
+  assert.deepEqual(rows.map(row=>row.day),[messagePresentation(messages[0]).day,null,messagePresentation(messages[2]).day]);
+  assert.deepEqual(rows.map(row=>row.presentation),messages.map(messagePresentation));
+});
+test('empty feeds and historical messages without timestamps have no fabricated day divider',()=>{
+  assert.deepEqual([...messageFeedRows([])],[]);
+  const messages=[{id:'a',authorName:'Alice'},{id:'b',createdAt:'2026-12-01T12:00:00'}];
+  const rows=[...messageFeedRows(messages)];
+  assert.equal(rows[0].day,null);
+  assert.equal(rows[1].day,messagePresentation(messages[1]).day);
 });

@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messagePresentation } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -580,8 +580,8 @@ async function chatPage(target, epoch) {
         else { draft.replyTo = null; paintReply(); input.focus(); }
       }, { class: 'subtle' }));
     }
-    function messageNode(message) {
-      const {time, datetime, author, agent, avatar}=messagePresentation(message);
+    function messageNode(message, presentation) {
+      const {time, datetime, author, agent, avatar}=presentation;
       const top = el('header', {}, el('strong', {}, author),
         agent ? el('span', { class: 'badge' }, 'Agent') : null,
         time ? el('time', { datetime }, time) : null);
@@ -625,12 +625,9 @@ async function chatPage(target, epoch) {
       const focusedMessage = activeControl?.closest('[data-message]')?.dataset.message;
       const focusedAction = activeControl?.getAttribute('aria-label');
       const items = document.createDocumentFragment();
-      let previousDay;
-      for (const message of state.items) {
-        const {day}=messagePresentation(message);
-        if (day && day !== previousDay) items.append(el('li', { class: 'day-divider' }, el('span', {}, day)));
-        previousDay = day;
-        items.append(messageNode(message));
+      for (const {message, presentation, day} of messageFeedRows(state.items)) {
+        if (day) items.append(el('li', { class: 'day-divider' }, el('span', {}, day)));
+        items.append(messageNode(message, presentation));
       }
       feed.replaceChildren(items);
       if (!state.items.length) feed.append(el('li', { class: 'chat-empty' },
