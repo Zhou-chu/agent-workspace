@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -12,7 +12,6 @@ const navigation = [
   ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
   ['decisions', '待处理'], ['settings', '设置'],
 ];
-const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const messageTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const messageDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 const storage = {
@@ -120,10 +119,6 @@ async function api(path, options = {}) {
   return data;
 }
 function post(path, data) { return api(path, { method: 'POST', data }); }
-function humanTime(value) {
-  const date = new Date(value);
-  return value != null && !Number.isNaN(date.valueOf()) ? timestamp.format(date) : '';
-}
 function purgeRoomView(id) {
   const path='/api/rooms/'+encodeURIComponent(id)+'/';
   for(const key of drafts.keys()) if(key.startsWith(path)) drafts.delete(key);
@@ -242,9 +237,6 @@ function pageFrame(container, title, ...actions) {
 }
 function listRows(items, child, empty) {
   return items.length ? el('ul', { class: 'list' }, ...items.map(item => el('li', {}, child(item)))) : el('p', { class: 'empty' }, empty);
-}
-function stateLabel(status) {
-  return ({ open: '待处理', pending: '待处理', resolved: '已处理', in_progress: '处理中', review_requested: '待验收', accepted: '已验收', queued: '已排队', planned: '已登记', running: '运行中', completed: '已完成', cancelled: '已取消', offline: '离线', online: '在线', blocked: '受阻', expired: '已失效', idle: '空闲', failed: '失败' })[status] ?? status ?? '未知';
 }
 function contactsPanel(active, openDirect) {
   const panel = el('section', {id:'chat-contacts', class:'contact-panel', 'aria-label':'联系人', hidden:''});

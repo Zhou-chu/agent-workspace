@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -82,4 +82,18 @@ test('task links remain explicit and read cursors cannot be numeric',()=>{
   const foreground={active:true,focused:true,visible:true,conversationVisible:true,atBottom:true,thread:false,rendered:1};
   assert.equal(visibleReadCursor({...foreground,cursor:12}),null);
   assert.equal(visibleReadCursor({...foreground,cursor:'bad'}),null);
+});
+
+test('task list timestamps are readable in the local time zone and empty when unavailable',()=>{
+  const value='2026-12-03T07:30:00Z';
+  const expected=new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+  assert.equal(humanTime(value),expected);
+  for(const v of [null,undefined,'','invalid']) assert.equal(humanTime(v),'');
+});
+test('task and decision states use consistent Chinese labels',()=>{
+  const expected={open:'待处理',pending:'待处理',resolved:'已处理',in_progress:'处理中',review_requested:'待验收',accepted:'已验收',queued:'已排队',planned:'已登记',running:'运行中',completed:'已完成',cancelled:'已取消',offline:'离线',online:'在线',blocked:'受阻',expired:'已失效',idle:'空闲',failed:'失败'};
+  for(const [state,label] of Object.entries(expected)) assert.equal(stateLabel(state),label);
+  assert.equal(stateLabel('future-state'),'future-state');
+  assert.equal(stateLabel(null),'未知');
+  assert.equal(stateLabel(undefined),'未知');
 });

@@ -40,3 +40,17 @@ export function contactAction(status) {
   if (status === 'friend') return {path:'/api/direct',label:'发消息'};
   return null;
 }
+
+const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function humanTime(value) {
+  const date = new Date(value);
+  return value != null && !Number.isNaN(date.valueOf()) ? timestamp.format(date) : '';
+}
+
+const stateLabels = new Map(Object.entries({
+  open: '待处理', pending: '待处理', resolved: '已处理', in_progress: '处理中',
+  review_requested: '待验收', accepted: '已验收', queued: '已排队', planned: '已登记',
+  running: '运行中', completed: '已完成', cancelled: '已取消', offline: '离线',
+  online: '在线', blocked: '受阻', expired: '已失效', idle: '空闲', failed: '失败',
+}));
+export const stateLabel = status => stateLabels.get(status) ?? status ?? '未知';
