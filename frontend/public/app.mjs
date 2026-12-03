@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -460,9 +460,9 @@ async function chatPage(target, epoch) {
           const path='/api/im/groups/'+encodeURIComponent(room.id)+'/invites';
           const outcomes=await Promise.allSettled(invitees.map(userId=>post(path,{userId})));
           if(!activeChat()) return;
-          const failed=outcomes.filter(outcome=>outcome.status==='rejected').length;
+          const {failed,notice}=groupInviteSummary(outcomes);
           if(failed) {
-            info.textContent='群聊已创建，'+failed+' 个邀请未发出。可在群成员面板重新邀请。';
+            info.textContent=notice;
             name.value='';
             for(const input of friends.querySelectorAll('input:checked')) input.checked=false;
             paintRooms();

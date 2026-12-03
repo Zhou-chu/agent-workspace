@@ -94,3 +94,13 @@ export function roomPresentation(room, index, currentRoomId) {
     accessibleCount: unread ? unread + ' 条未读消息' : null,
   };
 }
+
+/** Keep successful group creation distinct from partial invitation failure. */
+export function groupInviteSummary(outcomes) {
+  const failed = outcomes.filter(outcome => outcome.status === 'rejected').length;
+  return {
+    failed,
+    sent: outcomes.length - failed,
+    notice: failed ? '群聊已创建，'+failed+' 个邀请未发出。可在群成员面板重新邀请。' : '',
+  };
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -150,4 +150,15 @@ test('group room displays its name and no badge for absent or invalid unread cou
     });
   }
   assert.equal(roomPresentation({id:'g',name:'Study',unread:99},0,'g').badge,'99');
+});
+
+test('group invitation summary distinguishes a created room with partial invite failure',()=>{
+  assert.deepEqual(groupInviteSummary([{status:'fulfilled'},{status:'rejected'},{status:'fulfilled'}]),{
+    failed:1,sent:2,notice:'群聊已创建，1 个邀请未发出。可在群成员面板重新邀请。',
+  });
+  assert.equal(groupInviteSummary([{status:'rejected'},{status:'rejected'}]).sent,0);
+});
+test('group creation without invitations and complete invitation success need no failure notice',()=>{
+  assert.deepEqual(groupInviteSummary([]),{failed:0,sent:0,notice:''});
+  assert.deepEqual(groupInviteSummary([{status:'fulfilled'}]),{failed:0,sent:1,notice:''});
 });
