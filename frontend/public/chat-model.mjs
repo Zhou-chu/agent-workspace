@@ -80,3 +80,17 @@ export function* messageFeedRows(messages) {
     yield {message, presentation, day};
   }
 }
+
+/** Keep the visual unread badge compact while preserving the full accessible count. */
+export function roomPresentation(room, index, currentRoomId) {
+  const unread = Number.isSafeInteger(room.unread) && room.unread > 0 ? room.unread : 0;
+  return {
+    name: room.peer?.name ?? room.name,
+    glyph: room.kind === 'direct' ? 'chat' : 'hash',
+    current: room.id === currentRoomId ? 'true' : null,
+    unread,
+    badgeId: unread ? 'chat-unread-' + index : null,
+    badge: unread ? (unread > 99 ? '99+' : String(unread)) : null,
+    accessibleCount: unread ? unread + ' 条未读消息' : null,
+  };
+}

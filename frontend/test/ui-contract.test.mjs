@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -136,4 +136,18 @@ test('empty feeds and historical messages without timestamps have no fabricated 
   const rows=[...messageFeedRows(messages)];
   assert.equal(rows[0].day,null);
   assert.equal(rows[1].day,messagePresentation(messages[1]).day);
+});
+
+test('direct room uses peer name and caps visual unread counts without losing the accessible count',()=>{
+  assert.deepEqual(roomPresentation({id:'dm',kind:'direct',name:'Direct',peer:{name:'Alice'},unread:135},2,'dm'),{
+    name:'Alice',glyph:'chat',current:'true',unread:135,badgeId:'chat-unread-2',badge:'99+',accessibleCount:'135 条未读消息',
+  });
+});
+test('group room displays its name and no badge for absent or invalid unread counts',()=>{
+  for(const unread of [undefined,0,-1,1.5,'2']) {
+    assert.deepEqual(roomPresentation({id:'g',name:'Study',kind:'group',unread},0,'dm'),{
+      name:'Study',glyph:'hash',current:null,unread:0,badgeId:null,badge:null,accessibleCount:null,
+    });
+  }
+  assert.equal(roomPresentation({id:'g',name:'Study',unread:99},0,'g').badge,'99');
 });

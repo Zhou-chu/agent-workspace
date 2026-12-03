@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -377,15 +377,13 @@ async function chatPage(target, epoch) {
   function paintRooms() {
     const focused = roomRows.contains(document.activeElement) ? document.activeElement.dataset.room : null;
     roomRows.replaceChildren(...state.rooms.map((room,index) => {
-      const unread = Number.isSafeInteger(room.unread) && room.unread>0 ? room.unread : 0;
-      const badgeId = 'chat-unread-'+index;
-      const name = room.peer?.name ?? room.name;
-      const control = iconButton(name, room.kind==='direct'?'chat':'hash', () => selectRoom(room.id), {
-        class:'room', 'data-room':room.id, 'aria-current':room.id===state.roomId?'true':null,
-        'aria-describedby':unread?badgeId:null,
+      const {name,glyph,current,unread,badgeId,badge,accessibleCount}=roomPresentation(room,index,state.roomId);
+      const control = iconButton(name, glyph, () => selectRoom(room.id), {
+        class:'room', 'data-room':room.id, 'aria-current':current,
+        'aria-describedby':badgeId,
       }, true);
-      if(unread) control.append(el('span',{class:'room-unread','data-unread':unread, 'aria-hidden':'true'},unread>99?'99+':String(unread)));
-      return el('div',{},control,unread?el('span',{id:badgeId,hidden:''},unread+' 条未读消息'):null);
+      if(unread) control.append(el('span',{class:'room-unread','data-unread':unread, 'aria-hidden':'true'},badge));
+      return el('div',{},control,unread?el('span',{id:badgeId,hidden:''},accessibleCount):null);
     }));
     if(focused) [...roomRows.querySelectorAll('button')].find(control=>control.dataset.room===focused)?.focus({preventScroll:true});
     if (!state.rooms.length) roomRows.append(el('p', { class: 'empty' }, modern?'暂无会话。':'此账户没有可访问的群聊。'));
