@@ -34,6 +34,7 @@
   "test/deploy-bootstrap.test.ps1": "integration",
   "test/deploy-desktop.test.mjs": "unit",
   "test/deploy-lifecycle.test.mjs": "integration",
+  "test/download-presentation.test.mjs": "unit",
   "test/im-realtime.test.mjs": "integration",
   "test/mcp-chat.test.mjs": "integration",
   "test/sonar-gate.test.mjs": "unit",
