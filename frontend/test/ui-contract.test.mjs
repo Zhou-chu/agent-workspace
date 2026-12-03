@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -96,4 +96,25 @@ test('task and decision states use consistent Chinese labels',()=>{
   assert.equal(stateLabel('future-state'),'future-state');
   assert.equal(stateLabel(null),'未知');
   assert.equal(stateLabel(undefined),'未知');
+});
+
+test('message presentation derives local date, time, and readable sender initials',()=>{
+  const createdAt='2026-12-03T07:30:00Z';
+  const date=new Date(createdAt);
+  assert.deepEqual(messagePresentation({createdAt,authorName:'周楚',authorKind:'human'}),{
+    author:'周楚',agent:false,avatar:'周',
+    time:new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit'}).format(date),
+    day:new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'}).format(date),
+    datetime:date.toISOString(),
+  });
+});
+test('historical sender data is displayed when present and missing time is not displayed',()=>{
+  assert.deepEqual(messagePresentation({author:{name:'Study helper',kind:'agent'}}),{
+    author:'Study helper',agent:true,avatar:'S',time:'',day:null,datetime:null,
+  });
+  assert.deepEqual(messagePresentation({createdAt:'invalid'}),{
+    author:'成员',agent:false,avatar:'成',time:'',day:null,datetime:null,
+  });
+  assert.equal(messagePresentation({authorName:'😀'}).avatar,'😀');
+  assert.equal(messagePresentation({authorName:'  '}).avatar,'·');
 });

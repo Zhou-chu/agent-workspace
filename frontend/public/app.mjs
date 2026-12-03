@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messagePresentation } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -12,8 +12,6 @@ const navigation = [
   ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
   ['decisions', '待处理'], ['settings', '设置'],
 ];
-const messageTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
-const messageDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 const storage = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* UI remains usable */ } },
@@ -583,12 +581,10 @@ async function chatPage(target, epoch) {
       }, { class: 'subtle' }));
     }
     function messageNode(message) {
-      const date = new Date(message.createdAt);
-      const time = message.createdAt && Number.isFinite(+date) ? messageTime.format(date) : '';
-      const author = message.authorName ?? message.author?.name ?? '成员';
+      const {time, datetime, author, agent, avatar}=messagePresentation(message);
       const top = el('header', {}, el('strong', {}, author),
-        (message.authorKind ?? message.author?.kind) === 'agent' ? el('span', { class: 'badge' }, 'Agent') : null,
-        time ? el('time', { datetime: new Date(message.createdAt).toISOString() }, time) : null);
+        agent ? el('span', { class: 'badge' }, 'Agent') : null,
+        time ? el('time', { datetime }, time) : null);
       const content = el('div', { class: 'message-content' }, top);
       if (message.replyTo) content.append(el('div', { class: 'muted' }, '回复消息'));
       if (message.mentions?.length) content.append(el('div', { class: 'statuses' }, ...message.mentions.map(id => el('span', { class: 'badge' }, '@' + selectedActorName(id)))));
@@ -620,7 +616,7 @@ async function chatPage(target, epoch) {
         finally { control.disabled=false; }
       },{class:'subtle'}));
       content.append(actions);
-      return el('li', { class: 'message', 'data-message': message.id }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, Array.from(author.trim())[0] ?? '·'), content);
+      return el('li', { class: 'message', 'data-message': message.id }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, avatar), content);
     }
     function paintFeed() {
       const closeToBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 130;
@@ -631,8 +627,7 @@ async function chatPage(target, epoch) {
       const items = document.createDocumentFragment();
       let previousDay;
       for (const message of state.items) {
-        const date = new Date(message.createdAt);
-        const day = message.createdAt && Number.isFinite(+date) ? messageDay.format(date) : null;
+        const {day}=messagePresentation(message);
         if (day && day !== previousDay) items.append(el('li', { class: 'day-divider' }, el('span', {}, day)));
         previousDay = day;
         items.append(messageNode(message));

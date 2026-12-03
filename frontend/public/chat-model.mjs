@@ -54,3 +54,18 @@ const stateLabels = new Map(Object.entries({
   online: '在线', blocked: '受阻', expired: '已失效', idle: '空闲', failed: '失败',
 }));
 export const stateLabel = status => stateLabels.get(status) ?? status ?? '未知';
+
+const messageTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
+const messageDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+export function messagePresentation(message) {
+  const date = new Date(message.createdAt);
+  const valid = message.createdAt && Number.isFinite(+date);
+  const author = message.authorName ?? message.author?.name ?? '成员';
+  return {
+    author, agent: (message.authorKind ?? message.author?.kind) === 'agent',
+    avatar: Array.from(author.trim())[0] ?? '·',
+    time: valid ? messageTime.format(date) : '',
+    day: valid ? messageDay.format(date) : null,
+    datetime: valid ? date.toISOString() : null,
+  };
+}
