@@ -92,11 +92,47 @@ export function renderGate(gate) {
   return lines.join('\n') + '\n';
 }
 
+// PR issue listings are current-state, not analysis-scoped. Keep them
+// distinct from the exact scanner gate and emit only bounded reliability data.
+export async function collectReliabilityIssues(prNumber, token, read = fetch) {
+  if (typeof prNumber !== 'string' || !/^[1-9][0-9]{0,8}$/.test(prNumber)) throw new GateError('invalid-pr');
+  if (!token) throw new GateError('sonar-token-unavailable');
+  const url = new URL('/api/issues/search', origin);
+  for (const [key, value] of Object.entries({componentKeys: project, pullRequest: prNumber, types: 'BUG', resolved: 'false', ps: '50'})) url.searchParams.set(key, value);
+  const result = await getJson(url, token, read);
+  if (!Array.isArray(result.issues)) throw new GateError('invalid-issues-response');
+  const prefix = project + ':';
+  const rows = [];
+  for (const issue of result.issues.slice(0, 50)) {
+    if (issue?.type !== 'BUG' || typeof issue.component !== 'string' || !issue.component.startsWith(prefix)) continue;
+    const path = issue.component.slice(prefix.length);
+    if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(path) || path.split('/').some(p => p === '.' || p === '..')) continue;
+    if (typeof issue.rule !== 'string' || !/^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(issue.rule)) continue;
+    if (!Number.isSafeInteger(issue.line) || issue.line < 1 || issue.line > 1000000) continue;
+    rows.push({path, line: issue.line, rule: issue.rule});
+  }
+  return rows;
+}
+export function renderReliabilityIssues(rows) {
+  const lines = ['### Current PR reliability findings (not an analysis-specific receipt)', '', '| File | Line | Rule |', '| --- | ---: | --- |'];
+  for (const row of rows) lines.push(`| ${row.path} | ${row.line} | ${row.rule} |`);
+  if (!rows.length) lines.push('', 'No bounded reliability rows returned; this does not mean the gate passed.');
+  return lines.join('\n') + '\n';
+}
+
 async function writeSummary() {
   let summary;
   try {
     const receipt = await readFile(process.env.SONAR_RECEIPT, 'utf8');
-    summary = renderGate(await collectGate(receipt, process.env.SONAR_TOKEN));
+    const gate = await collectGate(receipt, process.env.SONAR_TOKEN);
+    summary = renderGate(gate);
+    if (process.env.SONAR_PR_NUMBER && gate.conditions.some(row => row.metricKey === 'new_reliability_rating' && row.status === 'ERROR')) {
+      try {
+        summary += '\n' + renderReliabilityIssues(await collectReliabilityIssues(process.env.SONAR_PR_NUMBER, process.env.SONAR_TOKEN));
+      } catch {
+        summary += '\nCurrent PR reliability findings unavailable. Exact gate is unchanged.\n';
+      }
+    }
   } catch (error) {
     const code = error instanceof GateError ? error.message : 'scanner-receipt-unavailable';
     summary = `### SonarQube Cloud Quality Gate\n\nDetails unavailable: \`${code}\`. The scanner result is unchanged.\n`;

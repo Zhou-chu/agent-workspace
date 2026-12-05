@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation } from '../public/chat-model.mjs';
+
+test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
+  assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
+    clientRequestId: 'id', body: '@agent ?', mentions: [], replyTo: 'old',
+  });
+});
+test('only explicitly selected actor IDs become de-duplicated mentions', () => {
+  assert.deepEqual(createChatPayload({ body: 'go', mentions: new Set(['a1', 'a2', 'a1']) }, 'id'), {
+    clientRequestId: 'id', body: 'go', mentions: ['a1', 'a2'],
+  });
+  assert.throws(() => createChatPayload({ body: ' ' }, 'id'), /消息/);
+});
+test('newly read messages are merged idempotently without disturbing order', () => {
+  const a = { id: 'a', body: 'once' };
+  const b = { id: 'b', body: 'twice' };
+  assert.deepEqual(mergeMessages([a], [a, b]), [a, b]);
+});
+test('stale mobile room IDs fall back to an authorized available room', () => {
+  const rooms = [{ id: 'default' }, { id: 'second' }];
+  assert.equal(chooseRoom(rooms, 'second'), 'second');
+  assert.equal(chooseRoom(rooms, 'forbidden'), 'default');
+  assert.equal(chooseRoom([], 'forbidden'), null);
+});
+
+test('offline room catch-up advances over all pages and preserves one copy of each message', async () => {
+  const overlapping = {id:'second',body:'retained'};
+  const pages = new Map([
+    [null,{messages:[{id:'first'},overlapping],nextCursor:'2',hasMore:true}],
+    ['2',{messages:[overlapping,{id:'third'}],nextCursor:'3',hasMore:true}],
+    ['3',{messages:[{id:'fourth'}],nextCursor:'4',hasMore:false}],
+  ]);
+  const requested=[];
+  const result=await collectRoomPages(async cursor=>{requested.push(cursor);return pages.get(cursor);},null,[],()=>true);
+  assert.deepEqual(requested,[null,'2','3']);
+  assert.deepEqual(result,{messages:[{id:'first'},overlapping,{id:'third'},{id:'fourth'}],nextCursor:'4'});
+});
+
+test('room catch-up rejects a stuck cursor and discards a superseded conversation', async () => {
+  await assert.rejects(collectRoomPages(async ()=>({messages:[{id:'one'}],nextCursor:'5',hasMore:true}),'5',[],()=>true),/分页/);
+  assert.equal(await collectRoomPages(async ()=>({messages:[{id:'one'}],nextCursor:'6',hasMore:false}),'5',[],()=>false),null);
+});
+
+test('a read boundary requires actual rendered data in the foreground conversation at the bottom', () => {
+  const visible={active:true,focused:true,visible:true,conversationVisible:true,atBottom:true,thread:false,cursor:'9',rendered:3};
+  assert.equal(visibleReadCursor(visible),'9');
+  for (const key of ['active','focused','visible','conversationVisible','atBottom']) {
+    assert.equal(visibleReadCursor({...visible,[key]:false}),null,key);
+  }
+  assert.equal(visibleReadCursor({...visible,thread:true}),null);
+  assert.equal(visibleReadCursor({...visible,rendered:0}),null);
+  assert.equal(visibleReadCursor({...visible,cursor:'0'}),null);
+});
+
+test('friend request actions never open a DM until explicit confirmation', () => {
+  assert.deepEqual(['none','incoming','outgoing','friend','unknown'].map(contactAction),[
+    {path:'/api/contacts/request',label:'发起好友申请'},
+    {path:'/api/contacts/accept',label:'接受好友申请'},
+    null,
+    {path:'/api/direct',label:'发消息'},
+    null,
+  ]);
+});
+
+test('room catch-up preserves old entries and cursor when an empty terminal page arrives',async()=>{
+  const previous=[{id:'one',body:'stored'}];
+  assert.deepEqual(await collectRoomPages(async()=>({messages:[],hasMore:false}),'4',previous,()=>true),{messages:previous,nextCursor:'4'});
+  await assert.rejects(collectRoomPages(async()=>({messages:[],hasMore:true}),'4',previous,()=>true),/分页/);
+});
+
+test('switching conversation while page is in flight discards the response',async()=>{
+  let active=true;
+  const result=await collectRoomPages(async()=>{active=false;return {messages:[{id:'previous-room'}],nextCursor:'2',hasMore:false};},'1',[],()=>active);
+  assert.equal(result,null);
+});
+
+test('task links remain explicit and read cursors cannot be numeric',()=>{
+  assert.deepEqual(createChatPayload({body:' linked result ',taskRef:'task1'},'request'),{clientRequestId:'request',body:'linked result',mentions:[],taskRef:'task1'});
+  assert.throws(()=>createChatPayload({body:7},'request'),/消息/);
+  const foreground={active:true,focused:true,visible:true,conversationVisible:true,atBottom:true,thread:false,rendered:1};
+  assert.equal(visibleReadCursor({...foreground,cursor:12}),null);
+  assert.equal(visibleReadCursor({...foreground,cursor:'bad'}),null);
+});
+
+test('task list timestamps are readable in the local time zone and empty when unavailable',()=>{
+  const value='2026-12-03T07:30:00Z';
+  const expected=new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value));
+  assert.equal(humanTime(value),expected);
+  for(const v of [null,undefined,'','invalid']) assert.equal(humanTime(v),'');
+});
+test('task and decision states use consistent Chinese labels',()=>{
+  const expected={open:'待处理',pending:'待处理',resolved:'已处理',in_progress:'处理中',review_requested:'待验收',accepted:'已验收',queued:'已排队',planned:'已登记',running:'运行中',completed:'已完成',cancelled:'已取消',offline:'离线',online:'在线',blocked:'受阻',expired:'已失效',idle:'空闲',failed:'失败'};
+  for(const [state,label] of Object.entries(expected)) assert.equal(stateLabel(state),label);
+  assert.equal(stateLabel('future-state'),'future-state');
+  assert.equal(stateLabel(null),'未知');
+  assert.equal(stateLabel(undefined),'未知');
+});
+
+test('message presentation derives local date, time, and readable sender initials',()=>{
+  const createdAt='2026-12-03T07:30:00Z';
+  const date=new Date(createdAt);
+  assert.deepEqual(messagePresentation({createdAt,authorName:'周楚',authorKind:'human'}),{
+    author:'周楚',agent:false,avatar:'周',
+    time:new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit'}).format(date),
+    day:new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'long',day:'numeric'}).format(date),
+    datetime:date.toISOString(),
+  });
+});
+test('historical sender data is displayed when present and missing time is not displayed',()=>{
+  assert.deepEqual(messagePresentation({author:{name:'Study helper',kind:'agent'}}),{
+    author:'Study helper',agent:true,avatar:'S',time:'',day:null,datetime:null,
+  });
+  assert.deepEqual(messagePresentation({createdAt:'invalid'}),{
+    author:'成员',agent:false,avatar:'成',time:'',day:null,datetime:null,
+  });
+  assert.equal(messagePresentation({authorName:'😀'}).avatar,'😀');
+  assert.equal(messagePresentation({authorName:'  '}).avatar,'·');
+});
+
+test('feed day dividers preserve message order and group adjacent messages on the same day',()=>{
+  const messages=[
+    {id:'a',createdAt:'2026-12-01T12:00:00',authorName:'Alice'},
+    {id:'b',createdAt:'2026-12-01T13:00:00',authorName:'Bob'},
+    {id:'c',createdAt:'2026-12-02T12:00:00',authorName:'Alice'},
+  ];
+  const rows=[...messageFeedRows(messages)];
+  assert.deepEqual(rows.map(row=>row.message),messages);
+  assert.deepEqual(rows.map(row=>row.day),[messagePresentation(messages[0]).day,null,messagePresentation(messages[2]).day]);
+  assert.deepEqual(rows.map(row=>row.presentation),messages.map(messagePresentation));
+});
+test('empty feeds and historical messages without timestamps have no fabricated day divider',()=>{
+  assert.deepEqual([...messageFeedRows([])],[]);
+  const messages=[{id:'a',authorName:'Alice'},{id:'b',createdAt:'2026-12-01T12:00:00'}];
+  const rows=[...messageFeedRows(messages)];
+  assert.equal(rows[0].day,null);
+  assert.equal(rows[1].day,messagePresentation(messages[1]).day);
+});
+
+test('direct room uses peer name and caps visual unread counts without losing the accessible count',()=>{
+  assert.deepEqual(roomPresentation({id:'dm',kind:'direct',name:'Direct',peer:{name:'Alice'},unread:135},2,'dm'),{
+    name:'Alice',glyph:'chat',current:'true',unread:135,badgeId:'chat-unread-2',badge:'99+',accessibleCount:'135 条未读消息',
+  });
+});
+test('group room displays its name and no badge for absent or invalid unread counts',()=>{
+  for(const unread of [undefined,0,-1,1.5,'2']) {
+    assert.deepEqual(roomPresentation({id:'g',name:'Study',kind:'group',unread},0,'dm'),{
+      name:'Study',glyph:'hash',current:null,unread:0,badgeId:null,badge:null,accessibleCount:null,
+    });
+  }
+  assert.equal(roomPresentation({id:'g',name:'Study',unread:99},0,'g').badge,'99');
+});
+
+test('group invitation summary distinguishes a created room with partial invite failure',()=>{
+  assert.deepEqual(groupInviteSummary([{status:'fulfilled'},{status:'rejected'},{status:'fulfilled'}]),{
+    failed:1,sent:2,notice:'群聊已创建，1 个邀请未发出。可在群成员面板重新邀请。',
+  });
+  assert.equal(groupInviteSummary([{status:'rejected'},{status:'rejected'}]).sent,0);
+});
+test('group creation without invitations and complete invitation success need no failure notice',()=>{
+  assert.deepEqual(groupInviteSummary([]),{failed:0,sent:0,notice:''});
+  assert.deepEqual(groupInviteSummary([{status:'fulfilled'}]),{failed:0,sent:1,notice:''});
+});
+
+test('empty private and managed group chats show their own invitation to start messaging',()=>{
+  assert.deepEqual(emptyChatPresentation({direct:true}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始私聊。'});
+  assert.deepEqual(emptyChatPresentation({managed:true}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始群聊。'});
+});
+test('thread empty state takes precedence over chat type and collaboration copy stays explicit',()=>{
+  assert.deepEqual(emptyChatPresentation({thread:{id:'root'},direct:true,managed:true}),{glyph:'thread',title:'还没有回复',hint:'写一条回复，继续当前讨论。'});
+  assert.deepEqual(emptyChatPresentation({}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始协作。需要对方接手时，再选中 @ 成员。'});
+});

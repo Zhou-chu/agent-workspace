@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from '../web/host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from '../public/host-model.mjs';
 
 test('device status never conflates registration with verified contact', () => {
   assert.equal(hostStatus('never_seen'), '尚未连接');
@@ -23,4 +23,10 @@ test('status check differentiates queuing, host claim, receipt and uncertainty',
 test('unacknowledged requests reuse the same id until success', () => {
   assert.equal(nextCheckRequestId(undefined, () => 'first'), 'first');
   assert.equal(nextCheckRequestId('first', () => { throw new Error('must reuse'); }), 'first');
+});
+
+test('unknown check status remains unknown and online host has its explicit label', () => {
+  assert.equal(checkStatus('unrecognized'), '未知');
+  assert.equal(hostStatus('online'), '在线');
+  assert.equal(nextCheckRequestId(null, () => 'new'), 'new');
 });

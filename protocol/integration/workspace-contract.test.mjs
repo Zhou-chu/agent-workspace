@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {createWorkspaceServer} from '../../server/index.mjs';
+import {openWorkspace} from '../../server/workspace.mjs';
+import {createImRealtime} from '../../server/im-realtime.mjs';
+import {validate} from '../index.mjs';
+
+test('actual human task and decision lifecycle conforms to shared contracts',{timeout:7000},async t=>{
+  const store=openWorkspace(':memory:','Owner');
+  const token=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:token,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({token})});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  async function call(path,method,body,code,responseSchema,requestSchema){
+    if(requestSchema) assert.equal(validate(requestSchema,body).valid,true);
+    const res=await fetch(origin+path,{method,headers:{Origin:origin,Cookie:cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},body:JSON.stringify(body)});
+    const data=await res.json();
+    assert.equal(res.status,code,JSON.stringify(data));
+    const result=validate(responseSchema,data);assert.equal(result.valid,true,JSON.stringify(result.errors));
+    return data;
+  }
+  const {task}=await call('/api/tasks','POST',{roomId:'general',title:'Review study notes',description:'Read the draft'},201,'TaskReceipt','TaskCreate');
+  assert.equal(task.version,1);
+  assert.equal(task.status,'open');
+  assert.deepEqual((await call('/api/tasks','GET',undefined,200,'TaskList')).tasks,[task]);
+  const {task:active}=await call('/api/tasks/'+task.id,'PATCH',{status:'in_progress',expectedVersion:task.version},200,'TaskReceipt','TaskUpdate');
+  assert.equal(active.version,2);
+  assert.equal(active.status,'in_progress');
+  const {decision}=await call('/api/decisions','POST',{roomId:'general',question:'Which outline?',options:['A','B'],taskRef:task.id},201,'DecisionReceipt','DecisionCreate');
+  assert.equal(decision.status,'pending');
+  assert.equal(decision.taskRef,task.id);
+  assert.deepEqual((await call('/api/decisions','GET',undefined,200,'DecisionList')).decisions,[decision]);
+  const {decision:resolved}=await call('/api/decisions/'+decision.id+'/resolve','POST',{response:'A'},200,'DecisionReceipt','DecisionResolve');
+  assert.equal(resolved.status,'resolved');
+  assert.equal(resolved.response,'A');
+  assert.deepEqual((await call('/api/decisions','GET',undefined,200,'DecisionList')).decisions,[resolved]);
+});

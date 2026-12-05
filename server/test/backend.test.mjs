@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {randomBytes} from 'node:crypto';
+import {openWorkspace} from '../workspace.mjs';
+import {createWorkspaceServer} from '../index.mjs';
+import {createImRealtime} from '../im-realtime.mjs';
+
+test('standalone backend answers health, login and normal message exchange without frontend assets',async t=>{
+  const store=openWorkspace(':memory:','Owner');
+  const token=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:token,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const root='http://127.0.0.1:'+server.address().port;
+  const health=await fetch(root+'/healthz');
+  assert.deepEqual(await health.json(),{status:'ok'});
+  const login=await fetch(root+'/api/login',{method:'POST',headers:{Origin:root,'Content-Type':'application/json'},body:JSON.stringify({token})});
+  assert.equal(login.status,200);
+  const {user}=await login.json();assert.equal(user.name,'Owner');
+  const Cookie=login.headers.get('set-cookie').split(';')[0];
+  const session=await fetch(root+'/api/session',{headers:{Cookie}});
+  assert.equal((await session.json()).imRealtime,true);
+  const send=await fetch(root+'/api/rooms/general/messages',{method:'POST',headers:{Origin:root,Cookie,'Content-Type':'application/json'},body:JSON.stringify({clientRequestId:'study-1',body:'Review study notes',mentions:[]})});
+  assert.equal(send.status,201);
+  const {message}=await send.json();
+  const history=await fetch(root+'/api/rooms/general/messages',{headers:{Cookie}});
+  assert.equal(history.status,200);
+  assert.deepEqual((await history.json()).messages,[message]);
+});

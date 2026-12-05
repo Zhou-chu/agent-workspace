@@ -1,0 +1,296 @@
+{
+  "MessagePage": {
+    "messages": [
+      {
+        "id": "m1",
+        "roomId": "general",
+        "authorId": "owner",
+        "authorName": "Alice",
+        "authorKind": "human",
+        "body": "hello",
+        "mentions": [],
+        "replyTo": null,
+        "taskRef": null,
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ],
+    "nextCursor": "7",
+    "hasMore": false
+  },
+  "MessageReceipt": {
+    "message": {
+      "id": "m1",
+      "roomId": "general",
+      "authorId": "owner",
+      "authorName": "Alice",
+      "authorKind": "human",
+      "body": "hello",
+      "mentions": [],
+      "replyTo": null,
+      "taskRef": null,
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "MessageSend": {
+    "clientRequestId": "r1",
+    "body": "hello",
+    "mentions": []
+  },
+  "Error": {
+    "error": "Authentication required"
+  },
+  "ReadRequest": {
+    "cursor": "7"
+  },
+  "ReadReceipt": {
+    "roomId": "general",
+    "cursor": "7",
+    "unread": 0
+  },
+  "RealtimeEvent": {
+    "type": "room.changed",
+    "roomId": "general"
+  },
+  "Session": {
+    "user": {
+      "id": "owner",
+      "kind": "human",
+      "name": "Owner",
+      "ownerId": null,
+      "enabled": true
+    },
+    "agents": [],
+    "imRealtime": true,
+    "managedGroups": true
+  },
+  "HumanProvision": {
+    "human": {
+      "id": "owner",
+      "kind": "human",
+      "name": "Owner",
+      "ownerId": null,
+      "enabled": true
+    },
+    "token": "synthetic-only"
+  },
+  "ContactList": {
+    "friends": [
+      {
+        "id": "u1",
+        "name": "Alice"
+      }
+    ],
+    "incoming": [],
+    "outgoing": []
+  },
+  "People": {
+    "people": [
+      {
+        "id": "u1",
+        "name": "Alice",
+        "status": "friend"
+      }
+    ]
+  },
+  "PersonReceipt": {
+    "person": {
+      "id": "u1",
+      "name": "Alice",
+      "status": "outgoing"
+    }
+  },
+  "Rooms": {
+    "rooms": [
+      {
+        "id": "g1",
+        "name": "Demo group",
+        "kind": "group",
+        "managed": true,
+        "unread": 0
+      }
+    ]
+  },
+  "RoomReceipt": {
+    "room": {
+      "id": "g1",
+      "name": "Demo group",
+      "kind": "group",
+      "managed": true,
+      "unread": 0
+    }
+  },
+  "GroupDetail": {
+    "room": {
+      "id": "g1",
+      "name": "Demo group",
+      "kind": "group",
+      "managed": true,
+      "unread": 0
+    },
+    "role": "owner",
+    "members": [
+      {
+        "id": "owner",
+        "displayName": "Owner",
+        "role": "owner"
+      }
+    ]
+  },
+  "GroupInvites": {
+    "invites": [
+      {
+        "id": "i1",
+        "roomId": "g1",
+        "roomName": "Demo group",
+        "userId": "u1",
+        "userName": "Alice",
+        "inviterId": "owner",
+        "inviterName": "Owner",
+        "status": "pending_acceptance"
+      }
+    ]
+  },
+  "GroupInviteReceipt": {
+    "invite": {
+      "id": "i1",
+      "roomId": "g1",
+      "roomName": "Demo group",
+      "userId": "u1",
+      "userName": "Alice",
+      "inviterId": "owner",
+      "inviterName": "Owner",
+      "status": "pending_acceptance"
+    }
+  },
+  "GroupMemberReceipt": {
+    "roomId": "g1",
+    "userId": "u1"
+  },
+  "Announcements": {
+    "announcements": [
+      {
+        "id": "a1",
+        "authorId": "owner",
+        "text": "Welcome",
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ]
+  },
+  "AnnouncementReceipt": {
+    "announcement": {
+      "id": "a1",
+      "authorId": "owner",
+      "text": "Welcome",
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "GroupInviteAction": {
+    "action": "accept"
+  },
+  "GroupMemberAction": {
+    "action": "remove"
+  },
+  "Login": {
+    "token": "synthetic-only"
+  },
+  "Name": {
+    "name": "Alice"
+  },
+  "HumanId": {
+    "humanId": "u1"
+  },
+  "InviteUser": {
+    "userId": "u1"
+  },
+  "AnnouncementInput": {
+    "text": "Welcome"
+  },
+  "Ok": {
+    "ok": true
+  },
+  "TaskCreate": {
+    "roomId": "general",
+    "title": "Review notes"
+  },
+  "TaskUpdate": {
+    "status": "in_progress",
+    "expectedVersion": 1
+  },
+  "TaskReceipt": {
+    "task": {
+      "id": "task-1",
+      "roomId": "general",
+      "title": "Review notes",
+      "description": "Check the draft",
+      "assigneeId": null,
+      "status": "open",
+      "createdAt": "2026-11-28T12:00:00.000Z",
+      "version": 1,
+      "dependencyIds": []
+    }
+  },
+  "TaskList": {
+    "tasks": [
+      {
+        "id": "task-1",
+        "roomId": "general",
+        "title": "Review notes",
+        "description": "Check the draft",
+        "assigneeId": null,
+        "status": "open",
+        "createdAt": "2026-11-28T12:00:00.000Z",
+        "version": 1,
+        "dependencyIds": []
+      }
+    ]
+  },
+  "DecisionCreate": {
+    "roomId": "general",
+    "question": "Which outline?",
+    "options": [
+      "A",
+      "B"
+    ]
+  },
+  "DecisionResolve": {
+    "response": "A"
+  },
+  "DecisionReceipt": {
+    "decision": {
+      "id": "decision-1",
+      "roomId": "general",
+      "authorId": "owner",
+      "ownerId": "owner",
+      "taskRef": "task-1",
+      "messageRef": null,
+      "question": "Which outline?",
+      "options": [
+        "A",
+        "B"
+      ],
+      "status": "pending",
+      "response": null,
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
+  },
+  "DecisionList": {
+    "decisions": [
+      {
+        "id": "decision-1",
+        "roomId": "general",
+        "authorId": "owner",
+        "ownerId": "owner",
+        "taskRef": "task-1",
+        "messageRef": null,
+        "question": "Which outline?",
+        "options": [
+          "A",
+          "B"
+        ],
+        "status": "pending",
+        "response": null,
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const root=new URL('../',import.meta.url);
+const fixture=async name=>JSON.parse(await readFile(new URL(name,root),'utf8'));
+
+test('message and event contracts accept real response shapes and reject incompatible shapes',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  for(const [schema,value] of Object.entries(examples)) assert.equal(validate(schema,value).valid,true,schema);
+  assert.equal(validate('MessagePage',{...examples.MessagePage,nextCursor:12}).valid,false);
+  assert.equal(validate('MessagePage',{...examples.MessagePage,messages:[{...examples.MessagePage.messages[0],authorKind:'bot'}]}).valid,false);
+  assert.equal(validate('RealtimeEvent',{type:'room.changed'}).valid,false);
+  assert.equal(validate('RealtimeEvent',{type:'message.created',roomId:'general'}).valid,false);
+  assert.equal(validate('RealtimeEvent',{type:'read.changed',roomId:'general'}).valid,true);
+  assert.equal(validate('MessageSend',{clientRequestId:'abc',body:'hello'}).valid,true);
+  assert.equal(validate('MessageSend',{clientRequestId:'abc',body:23}).valid,false);
+  assert.equal(validate('Error',{error:'Session required'}).valid,true);
+  assert.equal(validate('Error',{message:'Session required'}).valid,false);
+});
+test('OpenAPI references shared schemas for the first independently verified slice',async()=>{
+  const api=await fixture('openapi.json');
+  const base='/api/rooms/{roomId}/messages';
+  assert.equal(api.openapi,'3.1.0');
+  assert.equal(api.paths[base].get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/MessagePage');
+  assert.equal(api.paths[base].post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/MessageSend');
+  assert.equal(api.paths[base].post.responses['201'].content['application/json'].schema.$ref,'./schemas.json#/$defs/MessageReceipt');
+});
+test('human session and contact/group contracts share real fields',async()=>{
+  const {validate}=await import('../index.mjs');
+  assert.equal(validate('ContactList',{friends:[{id:'u',name:'Alice'}],incoming:[],outgoing:[]}).valid,true);
+  assert.equal(validate('ContactList',{friends:[],incoming:[]}).valid,false);
+  assert.equal(validate('GroupMemberAction',{action:'remove'}).valid,true);
+  assert.equal(validate('GroupMemberAction',{action:'approve'}).valid,false);
+  assert.equal(validate('GroupInviteAction',{action:'approve'}).valid,true);
+  assert.equal(validate('GroupInviteAction',{action:'transfer'}).valid,false);
+  const api=await fixture('openapi.json');
+  for(const path of ['/api/login','/api/session','/api/contacts','/api/direct','/api/im/groups','/api/im/groups/{roomId}/invites/{inviteId}']) assert.ok(api.paths[path],path);
+});
+test('attachment contract describes raw bytes and explicit request headers',async()=>{
+  const api=await fixture('openapi.json');
+  const upload=api.paths['/api/rooms/{roomId}/attachments'].post;
+  const headers=upload.parameters.filter(p=>p.in==='header');
+  assert.deepEqual(headers.map(p=>p.name).sort(),['X-AgentChat-File-Name','X-AgentChat-Media-Kind','X-AgentChat-Request-Id']);
+  assert.ok(headers.every(p=>p.required));
+  assert.equal(upload.requestBody.content['application/octet-stream'].schema.format,'binary');
+  const download=api.paths['/api/rooms/{roomId}/messages/{messageId}/attachment'];
+  assert.equal(download.get.responses['200'].content['application/octet-stream'].schema.format,'binary');
+  assert.equal(download.head.responses['200'].content,undefined);
+});
+
+test('task and decision contracts retain status, version and ordinary decision choices',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  assert.equal(validate('TaskUpdate',{status:'in_progress',expectedVersion:1}).valid,true);
+  assert.equal(validate('TaskUpdate',{status:'in_progress'}).valid,false);
+  assert.equal(validate('TaskReceipt',{task:{...examples.TaskReceipt.task,version:0}}).valid,false);
+  assert.equal(validate('DecisionCreate',{roomId:'general',question:'Which outline?',options:['A','B']}).valid,true);
+  assert.equal(validate('DecisionCreate',{roomId:'general',question:'Which outline?',options:['A']}).valid,false);
+  const api=await fixture('openapi.json');
+  for(const path of ['/api/tasks','/api/tasks/{taskId}','/api/decisions','/api/decisions/{decisionId}/resolve']) assert.ok(api.paths[path],path);
+});

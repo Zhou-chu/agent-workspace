@@ -1,0 +1,115 @@
+export function createChatPayload({ body, mentions = [], replyTo, taskRef }, clientRequestId) {
+  if (typeof body !== 'string' || !body.trim()) throw new Error('请输入消息');
+  const value = { clientRequestId, body: body.trim(), mentions: [...new Set(mentions)] };
+  if (replyTo) value.replyTo = replyTo;
+  if (taskRef) value.taskRef = taskRef;
+  return value;
+}
+
+export function mergeMessages(previous, next) {
+  return [...new Map([...previous, ...next].map(message => [message.id, message])).values()];
+}
+
+export function chooseRoom(rooms, preferred) {
+  return rooms.find(room => room.id === preferred)?.id ?? rooms[0]?.id ?? null;
+}
+
+export async function collectRoomPages(loadPage, cursor, previous, stillActive) {
+  const messages = new Map(previous.map(message => [message.id, message]));
+  const seen = new Set([cursor]);
+  while (stillActive()) {
+    const page = await loadPage(cursor);
+    if (!stillActive()) return null;
+    for (const message of page.messages) messages.set(message.id, message);
+    if (!page.hasMore) return {messages:[...messages.values()],nextCursor:page.nextCursor ?? cursor};
+    if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error('会话分页未能继续，请重试。');
+    cursor = page.nextCursor;
+    seen.add(cursor);
+  }
+  return null;
+}
+
+export function visibleReadCursor({ active, focused, visible, conversationVisible, atBottom, thread, cursor, rendered }) {
+  return active && focused && visible && conversationVisible && atBottom && !thread &&
+    typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
+}
+
+export function contactAction(status) {
+  if (status === 'none') return {path:'/api/contacts/request',label:'发起好友申请'};
+  if (status === 'incoming') return {path:'/api/contacts/accept',label:'接受好友申请'};
+  if (status === 'friend') return {path:'/api/direct',label:'发消息'};
+  return null;
+}
+
+const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+export function humanTime(value) {
+  const date = new Date(value);
+  return value != null && !Number.isNaN(date.valueOf()) ? timestamp.format(date) : '';
+}
+
+const stateLabels = new Map(Object.entries({
+  open: '待处理', pending: '待处理', resolved: '已处理', in_progress: '处理中',
+  review_requested: '待验收', accepted: '已验收', queued: '已排队', planned: '已登记',
+  running: '运行中', completed: '已完成', cancelled: '已取消', offline: '离线',
+  online: '在线', blocked: '受阻', expired: '已失效', idle: '空闲', failed: '失败',
+}));
+export const stateLabel = status => stateLabels.get(status) ?? status ?? '未知';
+
+const messageTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
+const messageDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+export function messagePresentation(message) {
+  const date = new Date(message.createdAt);
+  const valid = message.createdAt && Number.isFinite(+date);
+  const author = message.authorName ?? message.author?.name ?? '成员';
+  return {
+    author, agent: (message.authorKind ?? message.author?.kind) === 'agent',
+    avatar: Array.from(author.trim())[0] ?? '·',
+    time: valid ? messageTime.format(date) : '',
+    day: valid ? messageDay.format(date) : null,
+    datetime: valid ? date.toISOString() : null,
+  };
+}
+
+/** Produce feed rows in existing order; each message is formatted exactly once. */
+export function* messageFeedRows(messages) {
+  let previousDay;
+  for (const message of messages) {
+    const presentation = messagePresentation(message);
+    const day = presentation.day && presentation.day !== previousDay ? presentation.day : null;
+    previousDay = presentation.day;
+    yield {message, presentation, day};
+  }
+}
+
+/** Keep the visual unread badge compact while preserving the full accessible count. */
+export function roomPresentation(room, index, currentRoomId) {
+  const unread = Number.isSafeInteger(room.unread) && room.unread > 0 ? room.unread : 0;
+  return {
+    name: room.peer?.name ?? room.name,
+    glyph: room.kind === 'direct' ? 'chat' : 'hash',
+    current: room.id === currentRoomId ? 'true' : null,
+    unread,
+    badgeId: unread ? 'chat-unread-' + index : null,
+    badge: unread ? (unread > 99 ? '99+' : String(unread)) : null,
+    accessibleCount: unread ? unread + ' 条未读消息' : null,
+  };
+}
+
+/** Keep successful group creation distinct from partial invitation failure. */
+export function groupInviteSummary(outcomes) {
+  const failed = outcomes.filter(outcome => outcome.status === 'rejected').length;
+  return {
+    failed,
+    sent: outcomes.length - failed,
+    notice: failed ? '群聊已创建，'+failed+' 个邀请未发出。可在群成员面板重新邀请。' : '',
+  };
+}
+
+/** Empty conversation copy follows the selected conversation type. */
+export function emptyChatPresentation({thread, direct, managed}) {
+  if (thread) return {glyph:'thread',title:'还没有回复',hint:'写一条回复，继续当前讨论。'};
+  return {
+    glyph:'hash', title:'这里还没有消息',
+    hint: direct ? '写一条消息开始私聊。' : managed ? '写一条消息开始群聊。' : '写一条消息开始协作。需要对方接手时，再选中 @ 成员。',
+  };
+}
