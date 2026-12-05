@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -161,4 +161,13 @@ test('group invitation summary distinguishes a created room with partial invite 
 test('group creation without invitations and complete invitation success need no failure notice',()=>{
   assert.deepEqual(groupInviteSummary([]),{failed:0,sent:0,notice:''});
   assert.deepEqual(groupInviteSummary([{status:'fulfilled'}]),{failed:0,sent:1,notice:''});
+});
+
+test('empty private and managed group chats show their own invitation to start messaging',()=>{
+  assert.deepEqual(emptyChatPresentation({direct:true}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始私聊。'});
+  assert.deepEqual(emptyChatPresentation({managed:true}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始群聊。'});
+});
+test('thread empty state takes precedence over chat type and collaboration copy stays explicit',()=>{
+  assert.deepEqual(emptyChatPresentation({thread:{id:'root'},direct:true,managed:true}),{glyph:'thread',title:'还没有回复',hint:'写一条回复，继续当前讨论。'});
+  assert.deepEqual(emptyChatPresentation({}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始协作。需要对方接手时，再选中 @ 成员。'});
 });

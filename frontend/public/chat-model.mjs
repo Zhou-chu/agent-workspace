@@ -104,3 +104,12 @@ export function groupInviteSummary(outcomes) {
     notice: failed ? '群聊已创建，'+failed+' 个邀请未发出。可在群成员面板重新邀请。' : '',
   };
 }
+
+/** Empty conversation copy follows the selected conversation type. */
+export function emptyChatPresentation({thread, direct, managed}) {
+  if (thread) return {glyph:'thread',title:'还没有回复',hint:'写一条回复，继续当前讨论。'};
+  return {
+    glyph:'hash', title:'这里还没有消息',
+    hint: direct ? '写一条消息开始私聊。' : managed ? '写一条消息开始群聊。' : '写一条消息开始协作。需要对方接手时，再选中 @ 成员。',
+  };
+}

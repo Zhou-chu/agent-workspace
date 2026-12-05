@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -628,10 +628,12 @@ async function chatPage(target, epoch) {
         items.append(messageNode(message, presentation));
       }
       feed.replaceChildren(items);
-      if (!state.items.length) feed.append(el('li', { class: 'chat-empty' },
-        el('div', { class: 'empty-icon', 'aria-hidden': 'true' }, icon(thread ? 'thread' : 'hash')),
-        el('h2', {}, thread ? '还没有回复' : '这里还没有消息'),
-        el('p', {}, thread ? '写一条回复，继续当前讨论。' : direct ? '写一条消息开始私聊。' : managed ? '写一条消息开始群聊。' : '写一条消息开始协作。需要对方接手时，再选中 @ 成员。')));
+      if (!state.items.length) {
+        const empty = emptyChatPresentation({thread, direct, managed});
+        feed.append(el('li', { class: 'chat-empty' },
+          el('div', { class: 'empty-icon', 'aria-hidden': 'true' }, icon(empty.glyph)),
+          el('h2', {}, empty.title), el('p', {}, empty.hint)));
+      }
       if (state.hasMore) feed.append(el('li', { class: 'load-more' }, button('加载更多消息', () => refresh(true))));
       if (focusedMessage && focusedAction) {
         const replacement = [...feed.querySelectorAll('[data-message]')].find(node => node.dataset.message === focusedMessage);
