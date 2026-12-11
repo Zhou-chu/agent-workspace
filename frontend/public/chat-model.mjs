@@ -113,3 +113,8 @@ export function emptyChatPresentation({thread, direct, managed}) {
     hint: direct ? '写一条消息开始私聊。' : managed ? '写一条消息开始群聊。' : '写一条消息开始协作。需要对方接手时，再选中 @ 成员。',
   };
 }
+
+/** A deliberate send shortcut must not interrupt Chinese input composition. */
+export function isSendShortcut(event, disabled) {
+  return Boolean((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing && !disabled);
+}

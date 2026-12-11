@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation } from './chat-model.mjs';
+import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -534,7 +534,7 @@ async function chatPage(target, epoch) {
     const input = el('textarea', { 'aria-label': '消息正文', placeholder: '写一条消息…', maxlength: '10000', required: '', rows: '2',
       oninput: () => { draft.body = input.value; },
       onkeydown: event => {
-        if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing && !submit.disabled) {
+        if (isSendShortcut(event, submit.disabled)) {
           event.preventDefault(); input.form.requestSubmit();
         }
       } });

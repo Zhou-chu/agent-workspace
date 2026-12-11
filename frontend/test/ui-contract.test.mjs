@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation } from '../public/chat-model.mjs';
+import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -170,4 +170,14 @@ test('empty private and managed group chats show their own invitation to start m
 test('thread empty state takes precedence over chat type and collaboration copy stays explicit',()=>{
   assert.deepEqual(emptyChatPresentation({thread:{id:'root'},direct:true,managed:true}),{glyph:'thread',title:'还没有回复',hint:'写一条回复，继续当前讨论。'});
   assert.deepEqual(emptyChatPresentation({}),{glyph:'hash',title:'这里还没有消息',hint:'写一条消息开始协作。需要对方接手时，再选中 @ 成员。'});
+});
+
+test('message shortcut respects IME composition, disabled send and explicit modifiers', () => {
+  const enter = { key: 'Enter', isComposing: false };
+  assert.equal(isSendShortcut({...enter, ctrlKey:true}, false), true);
+  assert.equal(isSendShortcut({...enter, metaKey:true}, false), true);
+  assert.equal(isSendShortcut(enter, false), false);
+  assert.equal(isSendShortcut({...enter, ctrlKey:true, isComposing:true}, false), false);
+  assert.equal(isSendShortcut({...enter, ctrlKey:true}, true), false);
+  assert.equal(isSendShortcut({...enter, key:'Escape', ctrlKey:true}, false), false);
 });
