@@ -34,6 +34,30 @@ export function visibleReadCursor({ active, focused, visible, conversationVisibl
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
 }
 
+// Serialize acknowledgements for one conversation. A failed request is retried
+// only after another user or realtime observation, not in a tight loop.
+export function createReadAcknowledger({visibleCursor, send, onAccepted, onError}) {
+  let acknowledged = null, reading = false;
+  return async function acknowledge() {
+    const cursor = visibleCursor();
+    if (!cursor || reading || cursor === acknowledged) return;
+    reading = true;
+    try {
+      await send(cursor);
+      acknowledged = cursor;
+      onAccepted(cursor);
+    } catch (error) {
+      onError(error);
+    } finally {
+      reading = false;
+      if (acknowledged === cursor) {
+        const next = visibleCursor();
+        if (next && next !== cursor) void acknowledge();
+      }
+    }
+  };
+}
+
 export function contactAction(status) {
   if (status === 'none') return {path:'/api/contacts/request',label:'发起好友申请'};
   if (status === 'incoming') return {path:'/api/contacts/accept',label:'接受好友申请'};

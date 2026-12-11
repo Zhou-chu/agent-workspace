@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -180,4 +180,52 @@ test('message shortcut respects IME composition, disabled send and explicit modi
   assert.equal(isSendShortcut({...enter, ctrlKey:true, isComposing:true}, false), false);
   assert.equal(isSendShortcut({...enter, ctrlKey:true}, true), false);
   assert.equal(isSendShortcut({...enter, key:'Escape', ctrlKey:true}, false), false);
+});
+
+
+test('read receipts serialize requests and catch up to the latest visible message', async () => {
+  let visible = '4';
+  const calls = [], pending = [], accepted = [];
+  const observe = createReadAcknowledger({
+    visibleCursor: () => visible,
+    send: cursor => { calls.push(cursor); return new Promise(resolve => pending.push(resolve)); },
+    onAccepted: cursor => accepted.push(cursor),
+    onError: assert.fail,
+  });
+  const first = observe();
+  visible = '5';
+  await observe();
+  visible = '6';
+  assert.deepEqual(calls, ['4']);
+  pending.shift()();
+  await first;
+  assert.deepEqual(calls, ['4', '6']);
+  pending.shift()();
+  await new Promise(resolve => setImmediate(resolve));
+  await observe();
+  assert.deepEqual(calls, ['4', '6']);
+  assert.deepEqual(accepted, ['4', '6']);
+});
+
+test('a failed read receipt waits for a new observation and cannot retry a hidden conversation', async () => {
+  let visible = '4';
+  let fail = true;
+  const calls = [], errors = [];
+  const observe = createReadAcknowledger({
+    visibleCursor: () => visible,
+    send: async cursor => { calls.push(cursor); if (fail) throw new Error('Network unavailable'); },
+    onAccepted: () => {},
+    onError: error => errors.push(error.message),
+  });
+  await observe();
+  assert.deepEqual(calls, ['4']);
+  assert.deepEqual(errors, ['Network unavailable']);
+  visible = null;
+  await observe();
+  assert.deepEqual(calls, ['4']);
+  visible = '4';
+  fail = false;
+  await observe();
+  await observe();
+  assert.deepEqual(calls, ['4', '4']);
 });

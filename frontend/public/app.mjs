@@ -1,4 +1,4 @@
-import { chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -647,27 +647,21 @@ async function chatPage(target, epoch) {
     }
     let syncQueued=false;
     let appendQueued=false;
-    let renderedCursor=null, renderedCount=0, acknowledged=null, reading=false;
-    function acknowledgeRead() {
-      const cursor=visibleReadCursor({
+    let renderedCursor=null, renderedCount=0;
+    const acknowledgeRead=createReadAcknowledger({
+      visibleCursor:()=>visibleReadCursor({
         active:modern&&marker===state.epoch&&feed.isConnected,
         focused:document.hasFocus(), visible:document.visibilityState==='visible',
         conversationVisible:state.mobile||!document.defaultView?.matchMedia?.('(max-width: 760px)').matches,
         atBottom:feed.scrollHeight-feed.scrollTop-feed.clientHeight<16,
         thread, cursor:renderedCursor, rendered:renderedCount,
-      });
-      if(!cursor||reading||cursor===acknowledged) return;
-      reading=true;
-      post(roomPath+'/read',{cursor}).then(()=>{
-        acknowledged=cursor;
-        void refreshRooms();
-      }).catch(error=>{
+      }),
+      send:cursor=>post(roomPath+'/read',{cursor}),
+      onAccepted:()=>{void refreshRooms();},
+      onError:error=>{
         if(marker===state.epoch&&error.status===401) mountLogin('登录已失效，请重新登录。');
-      }).finally(()=>{
-        reading=false;
-        if(acknowledged===cursor&&renderedCursor!==cursor&&marker===state.epoch) acknowledgeRead();
-      });
-    }
+      },
+    });
     function markRendered() {
       renderedCursor=state.cursor;
       renderedCount=state.items.length;
