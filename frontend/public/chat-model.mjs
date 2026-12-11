@@ -6,6 +6,27 @@ export function createChatPayload({ body, mentions = [], replyTo, taskRef }, cli
   return value;
 }
 
+export function beginDraftSend(draft, nextRequestId) {
+  const payload = createChatPayload(draft, '');
+  const signature = JSON.stringify(payload);
+  const id = draft.retry?.signature === signature ? draft.retry.id : nextRequestId();
+  const receipt = {signature, id, body:draft.body, replyTo:draft.replyTo, mentions:[...draft.mentions]};
+  draft.retry = receipt;
+  return {payload:{...payload,clientRequestId:id},receipt};
+}
+
+export function completeDraftSend(draft, receipt, defaultReplyTo) {
+  if (draft.retry !== receipt) return false;
+  draft.retry = null;
+  const unchanged = draft.body === receipt.body && draft.replyTo === receipt.replyTo &&
+    draft.mentions.size === receipt.mentions.length && receipt.mentions.every(id => draft.mentions.has(id));
+  if (!unchanged) return false;
+  draft.body = '';
+  draft.mentions.clear();
+  draft.replyTo = defaultReplyTo;
+  return true;
+}
+
 export function mergeMessages(previous, next) {
   return [...new Map([...previous, ...next].map(message => [message.id, message])).values()];
 }

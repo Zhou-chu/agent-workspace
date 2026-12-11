@@ -1,4 +1,4 @@
-import { createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, createChatPayload, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -810,23 +810,20 @@ async function chatPage(target, epoch) {
       }
     }, onsubmit: async event => {
       event.preventDefault();
-      let payload;
-      try { payload = createChatPayload({ body: input.value, mentions: draft.mentions, replyTo: draft.replyTo }, requestId()); }
+      if (submit.disabled || marker !== state.epoch) return;
+      draft.body = input.value;
+      let attempt;
+      try { attempt = beginDraftSend(draft, requestId); }
       catch (error) { info.textContent = error.message; return; }
-      const signature = JSON.stringify({ ...payload, clientRequestId: '' });
-      if (draft.retry?.signature === signature) payload.clientRequestId = draft.retry.id;
-      draft.retry = { signature, id: payload.clientRequestId };
       submit.disabled = true;
       try {
-        await post(path, payload);
+        await post(path, attempt.payload);
         if (marker !== state.epoch) return;
-        input.value = '';
-        draft.body = '';
-        draft.mentions.clear();
-        draft.replyTo = thread?.id ?? null;
-        draft.retry = null;
-        setMentionPicker(false);
-        paintMentions(); paintReply();
+        if (completeDraftSend(draft, attempt.receipt, thread?.id ?? null)) {
+          input.value = draft.body;
+          setMentionPicker(false);
+          paintMentions(); paintReply();
+        }
         info.textContent = '';
         await refresh(true);
       } catch (error) {

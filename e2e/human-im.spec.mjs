@@ -85,6 +85,42 @@ async function send(page, body) {
   await expect(page.locator('.message .body').getByText(body,{exact:true})).toBeVisible();
 }
 
+test('a delayed text receipt preserves the next draft', async () => {
+  const {origin, ownerKey, stop} = await launch();
+  let browser, release;
+  try {
+    browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page = await browser.newPage();
+    await login(page, origin, ownerKey);
+    let pending = false;
+    const delayed = new Promise(resolve => { release = resolve; });
+    await page.route(/\/api\/rooms\/[^/]+\/messages$/, async route => {
+      if (route.request().method() !== 'POST' || route.request().postDataJSON().body !== 'First message') {
+        return route.continue();
+      }
+      pending = true;
+      await delayed;
+      return route.continue();
+    });
+    const input = page.getByLabel('消息正文');
+    const sendButton = page.getByRole('button', {name:'发送',exact:true});
+    await input.fill('First message');
+    await sendButton.click();
+    await expect.poll(() => pending).toBe(true);
+    await input.fill('Next draft');
+    release();
+    await expect(page.locator('.message .body').getByText('First message',{exact:true})).toBeVisible();
+    await expect(sendButton).toBeEnabled();
+    await expect(input).toHaveValue('Next draft');
+    await sendButton.click();
+    await expect(page.locator('.message .body').getByText('Next draft',{exact:true})).toBeVisible();
+    await expect(input).toHaveValue('');
+  } finally {
+    release?.();
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
+
 test('two human accounts exchange, retract, transfer media and reconnect over live WebSocket', async () => {
   const {origin,ownerKey,voiceSource,stop} = await launch();
   let browser;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -228,4 +228,38 @@ test('a failed read receipt waits for a new observation and cannot retry a hidde
   await observe();
   await observe();
   assert.deepEqual(calls, ['4', '4']);
+});
+
+
+test('accepted text clears only the exact draft that was sent', () => {
+  const draft = {body:' First message ',mentions:new Set(['alice']),replyTo:'reply',retry:null};
+  const {payload, receipt} = beginDraftSend(draft, ()=>'first-id');
+  assert.deepEqual(payload, {body:'First message',mentions:['alice'],replyTo:'reply',clientRequestId:'first-id'});
+  assert.equal(completeDraftSend(draft, receipt, 'thread'), true);
+  assert.deepEqual(draft, {body:'', mentions:new Set(), replyTo:'thread', retry:null});
+});
+
+test('a receipt does not erase the next message typed during a slow send', () => {
+  const draft = {body:'First message',mentions:new Set(),replyTo:null,retry:null};
+  const {receipt} = beginDraftSend(draft, ()=>'first-id');
+  draft.body = 'Next message';
+  draft.mentions.add('bob');
+  assert.equal(completeDraftSend(draft, receipt, null), false);
+  assert.equal(draft.body, 'Next message');
+  assert.deepEqual([...draft.mentions], ['bob']);
+  assert.equal(draft.retry, null);
+});
+
+test('an unchanged retry keeps its identity and a stale receipt cannot clear a later attempt', () => {
+  const draft = {body:'Retry message',mentions:new Set(),replyTo:null,retry:null};
+  const first = beginDraftSend(draft, ()=>'first-id');
+  const retry = beginDraftSend(draft, ()=>'unused');
+  assert.equal(retry.payload.clientRequestId, 'first-id');
+  assert.equal(completeDraftSend(draft, first.receipt, null), false);
+  assert.equal(draft.retry, retry.receipt);
+  draft.replyTo = 'new-target';
+  const revised = beginDraftSend(draft, ()=>'revised-id');
+  assert.equal(revised.payload.clientRequestId, 'revised-id');
+  assert.equal(completeDraftSend(draft, retry.receipt, null), false);
+  assert.equal(draft.replyTo, 'new-target');
 });
