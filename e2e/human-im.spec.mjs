@@ -121,6 +121,56 @@ test('a delayed text receipt preserves the next draft', async () => {
   }
 });
 
+for (const [returnWhen, nextDraft] of [['after delivery', ''], ['before delivery', ''], ['before delivery with new text', 'Unsaved follow-up']]) {
+  test(`a successful receipt settles only the sent draft when returning ${returnWhen}`, async () => {
+    const {origin,ownerKey,stop} = await launch();
+    let browser, release;
+    try {
+      browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+      const page = await browser.newPage();
+      await login(page, origin, ownerKey);
+      let pending = false;
+      const delayed = new Promise(resolve => { release = resolve; });
+      const path = /\/api\/rooms\/[^/]+\/messages$/;
+      await page.route(path, async route => {
+        if (route.request().method() === 'POST') {
+          pending = true;
+          await delayed;
+        }
+        await route.continue();
+      });
+
+      const input = page.getByLabel('消息正文');
+      await input.fill('Message already sent');
+      await page.getByRole('button',{name:'发送',exact:true}).click();
+      await expect.poll(() => pending).toBe(true);
+
+      await page.getByRole('button',{name:'设置',exact:true}).click();
+      await expect(input).toHaveCount(0);
+      const visitChat = () => page.getByRole('button',{name:'群聊',exact:true}).click();
+      const returnBeforeReceipt = returnWhen !== 'after delivery';
+      if (returnBeforeReceipt) {
+        await visitChat();
+        await expect(input).toHaveValue('Message already sent');
+        if (nextDraft) await input.fill(nextDraft);
+      }
+      const posted = page.waitForResponse(response => path.test(response.url()) &&
+        response.request().method() === 'POST');
+      release();
+      const response = await posted;
+      expect(response.ok()).toBe(true);
+      await response.finished();
+
+      if (!returnBeforeReceipt) await visitChat();
+      await expect(page.locator('.message .body').getByText('Message already sent',{exact:true})).toBeVisible();
+      await expect(input).toHaveValue(nextDraft);
+    } finally {
+      release?.();
+      try { await browser?.close(); } finally { await stop(); }
+    }
+  });
+}
+
 test('two human accounts exchange, retract, transfer media and reconnect over live WebSocket', async () => {
   const {origin,ownerKey,voiceSource,stop} = await launch();
   let browser;

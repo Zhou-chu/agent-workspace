@@ -139,6 +139,7 @@ function mountLogin(text = '') {
   state.epoch += 1;
   state.stopRecording?.();
   state.stopRecording=undefined;
+  state.finishVisibleSend=undefined;
   state.session = null;
   state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
   state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
@@ -211,6 +212,7 @@ async function changePage(page) {
   const active = ++state.epoch;
   state.stopRecording?.();
   state.stopRecording=undefined;
+  state.finishVisibleSend=undefined;
   state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
   state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
   const target = frame(page);
@@ -504,6 +506,7 @@ async function chatPage(target, epoch) {
     const marker = ++state.epoch;
     state.stopRecording?.();
     state.stopRecording=undefined;
+    state.finishVisibleSend=undefined;
     const room = state.rooms.find(item => item.id === state.roomId);
     const thread = state.thread;
     const direct = room?.kind==='direct';
@@ -818,14 +821,11 @@ async function chatPage(target, epoch) {
       submit.disabled = true;
       try {
         await post(path, attempt.payload);
-        if (marker !== state.epoch) return;
-        if (completeDraftSend(draft, attempt.receipt, thread?.id ?? null)) {
-          input.value = draft.body;
-          setMentionPicker(false);
-          paintMentions(); paintReply();
-        }
-        info.textContent = '';
-        await refresh(true);
+        // Persist the receipt against the originating draft, not the lifespan of
+        // the composer that submitted it. Removed rooms and sessions own no draft.
+        if (drafts.get(viewKey) !== draft) return;
+        const cleared = completeDraftSend(draft, attempt.receipt, thread?.id ?? null);
+        await state.finishVisibleSend?.(draft, cleared);
       } catch (error) {
         if (marker === state.epoch) {
           info.dataset.error = 'post';
@@ -884,6 +884,17 @@ async function chatPage(target, epoch) {
     const conversation = el('article', { class: 'conversation' }, bar,
       el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
     chat.append(conversation);
+    state.finishVisibleSend = async (owner, cleared) => {
+      if (owner !== draft || marker !== state.epoch || drafts.get(viewKey) !== draft) return;
+      if (cleared) {
+        input.value = draft.body;
+        setMentionPicker(false);
+        paintMentions(); paintReply();
+      }
+      if (info.dataset.error === 'post') delete info.dataset.error;
+      info.textContent = '';
+      await refresh(true);
+    };
     paintMentions(); paintReply();
     refresh(true);
     if(!direct&&!group) void refreshMembers();
