@@ -2,6 +2,9 @@ import { beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, 
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
+import { createApiClient, imSocketUrl, readRealtimeEvent } from './api-client.mjs';
+
+const {api,post,uploadAttachment}=createApiClient();
 
 const root = document.querySelector('main');
 const state = {
@@ -49,12 +52,6 @@ function field(label, input) { return el('label', {}, label, input); }
 function requestId() {
   return globalThis.crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 }
-function uploadAttachment(path, file, kind, id) {
-  return api(path, {method:'POST',raw:file,headers:{
-    'Content-Type':file.type||'application/octet-stream','X-AgentChat-Media-Kind':kind,
-    'X-AgentChat-File-Name':encodeURIComponent(file.name),'X-AgentChat-Request-Id':id,
-  }});
-}
 let imSocket;
 let imRetry;
 let failures=0;
@@ -67,9 +64,7 @@ function stopRealtime() {
 }
 function startRealtime() {
   if(!state.session?.imRealtime||imSocket||typeof WebSocket!=='function') return;
-  const url=new URL('/ws',document.URL);
-  url.protocol=url.protocol==='https:'?'wss:':'ws:';
-  const socket=imSocket=new WebSocket(url);
+  const socket=imSocket=new WebSocket(imSocketUrl(document.URL));
   socket.addEventListener('open',()=>{
     if(socket!==imSocket) return;
     failures=0;
@@ -77,20 +72,20 @@ function startRealtime() {
   });
   socket.addEventListener('message',({data})=>{
     if(socket!==imSocket) return;
-    let event;
-    try { event=JSON.parse(data); } catch { return; }
-    if(event?.type==='group-membership.changed'&&typeof event.roomId==='string') {
+    const event=readRealtimeEvent(data);
+    if(!event) return;
+    if(event.type==='group-membership.changed') {
       if(state.discardManagedRoom) state.discardManagedRoom(event.roomId);
       else discardCachedGroup(event.roomId);
     }
     if(state.page!=='chat') return;
-    if(event?.type==='room.changed'&&typeof event.roomId==='string') {
+    if(event.type==='room.changed') {
       state.refreshRooms?.();
       if(event.roomId===state.roomId) {state.sync?.();state.refreshManagedGroup?.();}
     }
-    if(event?.type==='read.changed') state.refreshRooms?.();
-    if(event?.type==='contacts.changed') state.refreshContacts?.();
-    if(event?.type==='group-invites.changed') {
+    if(event.type==='read.changed') state.refreshRooms?.();
+    if(event.type==='contacts.changed') state.refreshContacts?.();
+    if(event.type==='group-invites.changed') {
       state.refreshGroupInvites?.();
       state.refreshManagedGroup?.();
     }
@@ -101,22 +96,6 @@ function startRealtime() {
     if(state.session?.imRealtime) imRetry=setTimeout(startRealtime,Math.min(3000,200*2**failures++));
   });
 }
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: 'same-origin', cache: 'no-store', method: options.method ?? 'GET',
-    headers: options.headers ?? (options.data ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' }),
-    body: options.raw ?? (options.data ? JSON.stringify(options.data) : undefined),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = new Error(data?.error ?? `服务返回 ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-  if (!data) throw new Error('服务返回了无法读取的内容');
-  return data;
-}
-function post(path, data) { return api(path, { method: 'POST', data }); }
 function purgeRoomView(id) {
   const path='/api/rooms/'+encodeURIComponent(id)+'/';
   for(const key of drafts.keys()) if(key.startsWith(path)) drafts.delete(key);

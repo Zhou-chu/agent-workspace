@@ -1,5 +1,6 @@
 {
   "e2e/human-im.spec.mjs": "e2e",
+  "frontend/test/api-client.test.mjs": "unit",
   "frontend/test/build.test.mjs": "integration",
   "frontend/test/gateway.test.mjs": "integration",
   "frontend/test/icons.test.mjs": "unit",

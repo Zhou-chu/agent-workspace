@@ -7,6 +7,7 @@
 - `node --test test/core-workspace.test.mjs test/api-workspace.test.mjs`: persistence, identity, room scope, alerts vs passive chat, idempotency, trusted decisions and lifecycle transitions.
 - `node --test test/mcp-chat.test.mjs test/api-task-artifacts.test.mjs test/ui-integration.test.mjs`: chat and explicit decision MCP semantics, task artifact authorization, immutable downloads, and lost-response retry. Local fixtures are not real model turns or remote artifact transfers.
 - `node --test test/connector-status.test.mjs`: host heartbeat and approved status-only action, recovery from a lost receipt, token revocation. No models or arbitrary execution.
+- `node --test frontend/test/api-client.test.mjs`: dependency-free request/receipt, attachment identity, and WebSocket notification reader. `node --test protocol/integration/consumer-provider.test.mjs` sends with the actual frontend client to the split server and validates its wire event against the public schema.
 - `cd frontend && npm ci --ignore-scripts && npm test && npm run build`: standalone UI contracts and exact static artifact; the separate **Frontend CI / Frontend build and tests** check needs no backend install. These tests do not certify real browser/mobile rendering.
 - `node --test test/deploy-desktop.test.mjs`: exact GitHub main/CI selection, loopback defaults and rollback-related configuration. Does not certify deployment.
 - `npm test`: backend and cross-module regression (including UI/HTTP/SQLite); GitHub CI runs it on Node 24 on Linux and Windows.

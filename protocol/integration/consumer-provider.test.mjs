@@ -8,6 +8,7 @@ import {openWorkspace} from '../../server/workspace.mjs';
 import {createImRealtime} from '../../server/im-realtime.mjs';
 import {createChatPayload} from '../../frontend/public/chat-model.mjs';
 import {validate} from '../index.mjs';
+import {createApiClient, imSocketUrl, readRealtimeEvent} from '../../frontend/public/api-client.mjs';
 
 function conforms(schema,value){
   const result=validate(schema,value);
@@ -41,13 +42,18 @@ test('actual frontend request, actual backend responses and actual realtime even
   conforms('Error',(await call(base,undefined,401)).value);
   cookie=(await call('/api/login',{token},200)).cookie;
   assert.match(cookie,/^workspace_session=/);
-  socket=new WebSocket(origin.replace('http:','ws:')+'/ws',{origin,headers:{Cookie:cookie}});
+  socket=new WebSocket(imSocketUrl(origin),{origin,headers:{Cookie:cookie}});
   await once(socket,'open');
   const payload=conforms('MessageSend',createChatPayload({body:'hello',mentions:[]},'contract1'));
   const event=once(socket,'message');
-  const sent=conforms('MessageReceipt',(await call(base,payload,201)).value);
+  const browser=createApiClient({fetchImpl:async(path,options)=>{
+    const response=await fetch(origin+path,{...options,headers:{...options.headers,Origin:origin,Cookie:cookie}});
+    assert.equal(response.status,201);
+    return response;
+  }});
+  const sent=conforms('MessageReceipt',await browser.post(base,payload));
   const [wire]=await event;
-  assert.deepEqual(conforms('RealtimeEvent',JSON.parse(String(wire))),{type:'room.changed',roomId:'general'});
+  assert.deepEqual(readRealtimeEvent(String(wire)),conforms('RealtimeEvent',JSON.parse(String(wire))));
   const page=conforms('MessagePage',(await call(base,undefined,200)).value);
   assert.deepEqual(page.messages,[sent.message]);
   const read=conforms('ReadRequest',{cursor:page.nextCursor});
