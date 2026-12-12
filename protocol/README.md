@@ -1,6 +1,6 @@
 # AgentChat protocol
 
-This package is the machine-readable, versioned slice of the API contract. It covers message send/list/retract, human read cursors, login/session, contacts, room member reads, managed groups, attachment upload/download/HEAD, human task creation/list/state-version and decision creation/list/resolution, JSON failures and all five currently emitted realtime notification shapes. It preserves the current routes and cookie/session semantics. It does not yet specify remaining legacy workspace, artifact or agent endpoints; see ../docs/IM-PROTOCOL.md for the current inventory.
+This package is the machine-readable, versioned slice of the API contract. It covers message send/list/retract, human read cursors, login/session, contacts, room member reads, managed groups, attachment upload/download/HEAD, human task creation/list/state-version task artifact create/list and UTF-8 downloads, and decision creation/list/resolution, JSON failures and all five currently emitted realtime notification shapes. It preserves the current routes and cookie/session semantics. It does not yet specify remaining legacy workspace or agent endpoints; see ../docs/IM-PROTOCOL.md for the current inventory.
 
 - openapi.json: OpenAPI 3.1 HTTP slice; shared references target schemas.json.
 - schemas.json: JSON Schema Draft 2020-12 definitions; validated by locked Ajv.

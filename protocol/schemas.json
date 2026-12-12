@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentchat.example/protocol/v0.5/schemas.json",
+  "$id": "https://agentchat.example/protocol/v0.6/schemas.json",
   "$defs": {
     "Attachment": {
       "type": "object",
@@ -1128,6 +1128,123 @@
       "required": [
         "members"
       ]
+    },
+    "ArtifactCreate": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 4,
+          "description": "Filename matching kind (.txt or .md); the server validates the basename."
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "markdown"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 24576,
+          "minLength": 1,
+          "description": "Nonblank UTF-8 text, at most 24576 bytes; server enforces the byte size."
+        }
+      },
+      "required": [
+        "clientRequestId",
+        "name",
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "taskId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 4,
+          "description": "Filename matching kind (.txt or .md); the server validates the basename."
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "markdown"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24576
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "authorId",
+        "name",
+        "kind",
+        "bytes",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactList": {
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "artifacts"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactReceipt": {
+      "type": "object",
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/Artifact"
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "additionalProperties": false
     }
   }
 }

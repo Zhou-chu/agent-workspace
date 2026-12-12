@@ -71,3 +71,21 @@ test('room members use the shared Actor shape and include real membership state'
   assert.equal(validate('RoomMembers',{members:[{...fixtures.Session.user,enabled:1}]}).valid,false);
   assert.equal(validate('RoomMembers',{members:[]}).valid,true);
 });
+
+test('task artifact metadata is distinct from the UTF-8 download',async()=>{
+  const {validate}=await import('../index.mjs');
+  const fixtures=await fixture('fixtures.json');
+  const api=await fixture('openapi.json');
+  const group=api.paths['/api/tasks/{taskId}/artifacts'];
+  assert.equal(group.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/ArtifactList');
+  assert.equal(group.post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/ArtifactCreate');
+  assert.equal(group.post.responses['201'].content['application/json'].schema.$ref,'./schemas.json#/$defs/ArtifactReceipt');
+  const item=api.paths['/api/tasks/{taskId}/artifacts/{artifactId}'];
+  assert.equal(item.get.responses['200'].content['text/plain'].schema.type,'string');
+  assert.equal(item.head.responses['200'].content,undefined);
+  assert.equal(validate('ArtifactList',{artifacts:[]}).valid,true);
+  assert.equal(validate('ArtifactCreate',{...fixtures.ArtifactCreate,name:'a.md'}).valid,true);
+  assert.equal(validate('ArtifactCreate',{...fixtures.ArtifactCreate,kind:'pdf'}).valid,false);
+  assert.equal(validate('ArtifactReceipt',{artifact:{...fixtures.ArtifactReceipt.artifact,text:'Notes'}}).valid,false);
+  assert.equal(validate('ArtifactReceipt',{artifact:{...fixtures.ArtifactReceipt.artifact,bytes:0}}).valid,false);
+});

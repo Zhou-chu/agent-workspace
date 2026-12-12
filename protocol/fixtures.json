@@ -303,5 +303,35 @@
         "enabled": true
       }
     ]
+  },
+  "ArtifactCreate": {
+    "clientRequestId": "result-first",
+    "name": "阅读记录.md",
+    "kind": "markdown",
+    "text": "# 阅读记录\n周末完成初稿。"
+  },
+  "ArtifactList": {
+    "artifacts": [
+      {
+        "id": "artifact-1",
+        "taskId": "task-1",
+        "authorId": "owner",
+        "name": "阅读记录.md",
+        "kind": "markdown",
+        "bytes": 36,
+        "createdAt": "2026-11-28T12:00:00.000Z"
+      }
+    ]
+  },
+  "ArtifactReceipt": {
+    "artifact": {
+      "id": "artifact-1",
+      "taskId": "task-1",
+      "authorId": "owner",
+      "name": "阅读记录.md",
+      "kind": "markdown",
+      "bytes": 36,
+      "createdAt": "2026-11-28T12:00:00.000Z"
+    }
   }
 }

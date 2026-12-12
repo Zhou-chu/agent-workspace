@@ -37,6 +37,23 @@ test('actual human task and decision lifecycle conforms to shared contracts',{ti
   const {task:active}=await call('/api/tasks/'+task.id,'PATCH',{status:'in_progress',expectedVersion:task.version},200,'TaskReceipt','TaskUpdate');
   assert.equal(active.version,2);
   assert.equal(active.status,'in_progress');
+  const artifacts='/api/tasks/'+task.id+'/artifacts';
+  assert.deepEqual(await call(artifacts,'GET',undefined,200,'ArtifactList'),{artifacts:[]});
+  const report={clientRequestId:'report-1',name:'阅读记录.md',kind:'markdown',text:'# 阅读记录\n周末完成初稿。'};
+  const posted=await call(artifacts,'POST',report,201,'ArtifactReceipt','ArtifactCreate');
+  const {artifact}=posted;
+  assert.equal(artifact.taskId,task.id);
+  assert.equal(artifact.bytes,Buffer.byteLength(report.text,'utf8'));
+  assert.deepEqual(await call(artifacts,'POST',report,201,'ArtifactReceipt','ArtifactCreate'),posted);
+  assert.deepEqual(await call(artifacts,'GET',undefined,200,'ArtifactList'),{artifacts:[artifact]});
+  for(const method of ['GET','HEAD']){
+    const download=await fetch(origin+artifacts+'/'+artifact.id,{method,headers:{Cookie:cookie}});
+    assert.equal(download.status,200);
+    assert.equal(download.headers.get('content-type'),'text/plain; charset=utf-8');
+    assert.equal(download.headers.get('content-length'),String(artifact.bytes));
+    assert.ok(download.headers.get('content-disposition').includes(encodeURIComponent(report.name)));
+    assert.equal(await download.text(),method==='GET'?report.text:'');
+  }
   const {decision}=await call('/api/decisions','POST',{roomId:'general',question:'Which outline?',options:['A','B'],taskRef:task.id},201,'DecisionReceipt','DecisionCreate');
   assert.equal(decision.status,'pending');
   assert.equal(decision.taskRef,task.id);
