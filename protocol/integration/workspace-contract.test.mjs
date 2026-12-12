@@ -90,6 +90,26 @@ test('actual agent identity can be created, listed and disabled without echoing 
   assert.deepEqual(await call(route,ownerKey,undefined,200,'AgentIdentityList'),{agents:[agent]});
   assert.deepEqual(await call(route,token,undefined,200,'AgentIdentityList'),{agents:[]});
   await call(route,token,{name:'Second agent'},403,'Error');
+  const workspace='/api/rooms';
+  const {room}=await call(workspace,ownerKey,{name:'  阅读小组  '},201,'RoomReceipt');
+  assert.equal(room.name,'阅读小组');
+  await call(workspace,ownerKey,{name:'  '},400,'Error');
+  await call(workspace,token,{name:'No owner permission'},403,'Error');
+  assert.equal((await call(workspace,ownerKey,undefined,200,'Rooms')).rooms.some(row=>row.id===room.id),true);
+  const members=workspace+'/'+room.id+'/members';
+  const collaborator=await req('/api/humans',ownerKey,{name:'Reader'});
+  assert.equal(collaborator.status,201);
+  const {human}=await collaborator.json();
+  for(const identity of [{agentId:agent.id},{humanId:human.id}]){
+    assert.equal(validate('WorkspaceMemberChange',{...identity,member:true}).valid,true);
+    assert.deepEqual(await call(members,ownerKey,{...identity,member:true},200,'WorkspaceMemberReceipt'),{...identity,roomId:room.id,member:true});
+  }
+  assert.equal((await call(workspace,token,undefined,200,'Rooms')).rooms.some(row=>row.id===room.id),true);
+  assert.deepEqual((await call(members,ownerKey,undefined,200,'RoomMembers')).members.map(row=>row.id).sort(),[agent.id,human.id,'owner'].sort());
+  await call(members,token,{agentId:agent.id,member:false},403,'Error');
+  assert.deepEqual(await call(members,ownerKey,{agentId:agent.id,member:false},200,'WorkspaceMemberReceipt'),{agentId:agent.id,roomId:room.id,member:false});
+  assert.equal((await call(workspace,token,undefined,200,'Rooms')).rooms.some(row=>row.id===room.id),false);
+  await call(members,token,undefined,404,'Error');
   const enabled=route+'/'+agent.id+'/enabled';
   await call(enabled,ownerKey,{enabled:'false'},400,'Error');
   await call(enabled,token,{enabled:false},403,'Error');

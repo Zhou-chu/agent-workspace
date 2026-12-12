@@ -376,5 +376,17 @@
       "ownerId": "owner",
       "enabled": false
     }
+  },
+  "WorkspaceRoomCreate": {
+    "name": "阅读小组"
+  },
+  "WorkspaceMemberChange": {
+    "agentId": "helper",
+    "member": true
+  },
+  "WorkspaceMemberReceipt": {
+    "roomId": "general",
+    "humanId": "collaborator",
+    "member": false
   }
 }

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.7.0",
-    "description": "Implemented human IM, room member reads, attachments, task lifecycle and decision operations; remaining workspace interfaces are not yet specified."
+    "version": "0.8.0",
+    "description": "Implemented human IM, attachments, task and decision operations, Agent identities and workspace rooms; remaining host and native-session interfaces are not yet specified."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -368,6 +368,62 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Create a workspace room as the owner",
+        "description": "Creates an unmanaged workspace room and enrolls its human owner. Managed IM groups and direct conversations use separate routes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/WorkspaceRoomCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created workspace room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/RoomReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/rooms/{roomId}/members": {
@@ -406,6 +462,82 @@
           }
         },
         "description": "List the members of a room accessible to the current actor."
+      },
+      "post": {
+        "summary": "Set workspace room membership as the owner",
+        "description": "Choose exactly one of agentId and humanId and set member to true (add) or false (remove). Human collaborator updates require the managed IM runtime; legacy runtime accepts Agent updates. Managed groups and direct conversations cannot be changed here.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/WorkspaceMemberChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resulting membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/WorkspaceMemberReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Room or member not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Room or member state does not permit the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/contacts": {

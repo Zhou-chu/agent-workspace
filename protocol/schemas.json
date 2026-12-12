@@ -1347,6 +1347,106 @@
         "agent"
       ],
       "additionalProperties": false
+    },
+    "WorkspaceRoomCreate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceMemberChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agentId",
+            "member"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "humanId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "humanId",
+            "member"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "WorkspaceMemberReceipt": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "roomId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "roomId",
+            "agentId",
+            "member"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "roomId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "humanId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "roomId",
+            "humanId",
+            "member"
+          ],
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

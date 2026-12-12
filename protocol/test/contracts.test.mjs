@@ -106,3 +106,17 @@ test('agent registration credentials never belong to list or enable receipts',as
   assert.equal(validate('AgentRegistration',{agent,token:'wrong-format'}).valid,false);
   assert.equal(validate('AgentIdentityReceipt',{agent:{...agent,kind:'human'}}).valid,false);
 });
+
+test('workspace room creation and membership remain distinct from managed group operations',async()=>{
+  const {validate}=await import('../index.mjs');
+  const api=await fixture('openapi.json');
+  assert.equal(api.paths['/api/rooms'].post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/WorkspaceRoomCreate');
+  assert.equal(api.paths['/api/rooms/{roomId}/members'].post.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/WorkspaceMemberReceipt');
+  assert.equal(validate('WorkspaceRoomCreate',{name:'  '}).valid,false);
+  assert.equal(validate('WorkspaceRoomCreate',{name:'x'.repeat(121)}).valid,false);
+  assert.equal(validate('WorkspaceMemberChange',{humanId:'collaborator',member:true}).valid,true);
+  assert.equal(validate('WorkspaceMemberChange',{agentId:'helper',member:false}).valid,true);
+  assert.equal(validate('WorkspaceMemberChange',{agentId:'helper',humanId:'collaborator',member:true}).valid,false);
+  assert.equal(validate('WorkspaceMemberChange',{agentId:'helper',member:'false'}).valid,false);
+  assert.equal(validate('WorkspaceMemberReceipt',{roomId:'general',member:false}).valid,false);
+});
