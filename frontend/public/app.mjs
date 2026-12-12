@@ -490,7 +490,7 @@ async function chatPage(target, epoch) {
     if (!room) return;
     const info = notice('status');
     const feed = el('ol', { class: 'feed', 'aria-label': direct?'私聊消息':'群聊消息', tabindex: '0', onscroll: () => {
-      acknowledgeRead();
+      void acknowledgeRead();
       if (!restoreScroll) {
         if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16) feedPositions.delete(viewKey);
         else feedPositions.set(viewKey, feed.scrollTop);
@@ -630,7 +630,7 @@ async function chatPage(target, epoch) {
     function markRendered() {
       renderedCursor=state.cursor;
       renderedCount=state.items.length;
-      acknowledgeRead();
+      void acknowledgeRead();
     }
     async function refresh(explicit = false, fromStart = false) {
       if(marker!==state.epoch) return;
@@ -870,7 +870,7 @@ async function chatPage(target, epoch) {
     if(!direct&&!group) void refreshMembers();
     state.refreshManagedGroup=group?.refresh;
     state.tick = () => refresh();
-    state.sync = () => {acknowledgeRead();return refresh(true,true);};
+    state.sync = () => {void acknowledgeRead();return refresh(true,true);};
   }
   openRoom();
 }

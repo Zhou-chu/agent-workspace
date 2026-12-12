@@ -1,9 +1,10 @@
 import {readFileSync} from 'node:fs';
 import {execFileSync,spawnSync} from 'node:child_process';
 const entries=JSON.parse(readFileSync(new URL('./test-layers.json',import.meta.url),'utf8'));
-const tracked=execFileSync('git',['ls-files','-z','*test.mjs','*spec.mjs','*test.ps1'],{encoding:'utf8'}).split('\0').filter(Boolean).sort();
+const comparePath=(a,b)=>a<b?-1:a>b?1:0;
+const tracked=execFileSync('git',['ls-files','-z','*test.mjs','*spec.mjs','*test.ps1'],{encoding:'utf8'}).split('\0').filter(Boolean).sort(comparePath);
 const layers=new Set(['unit','component','integration','e2e']);
-if (JSON.stringify(Object.keys(entries).sort())!==JSON.stringify(tracked) ||
+if (JSON.stringify(Object.keys(entries).sort(comparePath))!==JSON.stringify(tracked) ||
     Object.values(entries).some(layer=>!layers.has(layer))) {
   throw new Error('Test inventory differs from tracked tests; classify every test before reporting unit coverage');
 }
