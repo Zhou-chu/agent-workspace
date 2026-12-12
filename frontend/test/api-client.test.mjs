@@ -31,6 +31,17 @@ test('raw attachment keeps original bytes, media type, filename and request iden
   assert.deepEqual(await uploadAttachment('/api/rooms/general/attachments',bytes,'file','original-request'),{message:{id:'m1'}});
 });
 
+test('attachments without a declared media type still upload as original bytes',async()=>{
+  const file=new File(['notes'],'notes.txt');
+  const {uploadAttachment}=createApiClient({fetchImpl:async (_path,options)=>{
+    assert.equal(options.headers['Content-Type'],'application/octet-stream');
+    assert.equal(options.headers['X-AgentChat-File-Name'],'notes.txt');
+    assert.equal(options.body,file);
+    return Response.json({message:{id:'m1'}},{status:201});
+  }});
+  assert.deepEqual(await uploadAttachment('/api/rooms/general/attachments',file,'file','attachment-1'),{message:{id:'m1'}});
+});
+
 test('errors preserve login status and never automatically repeat an uncertain send',async()=>{
   const responses=[
     Response.json({error:'登录已失效'},{status:401}),
