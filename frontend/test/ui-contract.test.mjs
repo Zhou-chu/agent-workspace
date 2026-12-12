@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -262,4 +262,53 @@ test('an unchanged retry keeps its identity and a stale receipt cannot clear a l
   assert.equal(revised.payload.clientRequestId, 'revised-id');
   assert.equal(completeDraftSend(draft, retry.receipt, null), false);
   assert.equal(draft.replyTo, 'new-target');
+});
+
+
+function voiceFixture(start = () => {}) {
+  const subscribers = new Map();
+  const dispatch = (type, event) => subscribers.get(type)?.(event);
+  const recorder = {
+    state: 'inactive',
+    addEventListener(type, handler) { subscribers.set(type, handler); },
+    start() { start(); this.state = 'recording'; },
+    stop() { this.state = 'inactive'; dispatch('stop'); },
+  };
+  const events = [];
+  let timer;
+  const capture = () => beginVoiceCapture({
+    recorder,
+    stream: {getTracks: () => [{stop: () => events.push('track-stopped')}]},
+    schedule: (handler, duration) => { timer = handler; events.push(duration); return 1; },
+    cancelTimer: id => events.push(['timer-cleared', id]),
+    onReady: chunks => events.push(['ready', chunks]),
+    onError: () => events.push('error'),
+  });
+  return {capture, dispatch, events, timeout: () => timer()};
+}
+
+test('voice timeout sends exactly one complete recording and releases the microphone', () => {
+  const f = voiceFixture(), handle = f.capture(), chunk = {size:4};
+  f.dispatch('dataavailable', {data:{size:0}});
+  f.dispatch('dataavailable', {data:chunk});
+  f.timeout();
+  handle.cancel();
+  assert.deepEqual(f.events, [120000,['timer-cleared',1],'track-stopped',['ready',[chunk]]]);
+});
+
+test('voice error or navigation never publishes buffered audio when stop follows', () => {
+  for (const action of ['error','cancel']) {
+    const f = voiceFixture(), handle = f.capture();
+    f.dispatch('dataavailable',{data:{size:4}});
+    if (action === 'error') f.dispatch('error');
+    else handle.cancel();
+    f.dispatch('stop');
+    assert.deepEqual(f.events, [120000,['timer-cleared',1],'track-stopped',...(action === 'error'?['error']:[])]);
+  }
+});
+
+test('microphone tracks are released even if the recorder cannot start', () => {
+  const f = voiceFixture(() => {throw Error('cannot start');});
+  assert.throws(f.capture,/cannot start/);
+  assert.deepEqual(f.events,['track-stopped']);
 });

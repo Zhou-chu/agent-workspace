@@ -163,3 +163,44 @@ export function emptyChatPresentation({thread, direct, managed}) {
 export function isSendShortcut(event, disabled) {
   return Boolean((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !event.isComposing && !disabled);
 }
+
+
+// Recorder errors can be followed by a stop event with buffered partial audio.
+// Treat error, cancellation and successful completion as exclusive outcomes.
+export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onReady, onError}) {
+  let terminal = false;
+  let timer;
+  const chunks = [];
+  const release = () => {
+    if (terminal) return false;
+    terminal = true;
+    if (timer !== undefined) cancelTimer(timer);
+    for (const track of stream.getTracks()) track.stop();
+    return true;
+  };
+  const stop = () => {
+    if (recorder.state === 'recording') recorder.stop();
+  };
+  recorder.addEventListener('dataavailable', ({data}) => {
+    if (!terminal && data.size) chunks.push(data);
+  });
+  recorder.addEventListener('error', () => {
+    if (release()) onError();
+  });
+  recorder.addEventListener('stop', () => {
+    if (release()) onReady(chunks);
+  });
+  try {
+    recorder.start();
+    if (!terminal) timer = schedule(stop, 120_000);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return {
+    stop,
+    cancel() {
+      if (release()) stop();
+    },
+  };
+}

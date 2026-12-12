@@ -1,4 +1,4 @@
-import { beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -700,7 +700,6 @@ async function chatPage(target, epoch) {
     }
     const mediaStatus=notice('status');
     let recording;
-    let stream;
     async function sendMedia(file,kind,attachmentId=requestId()) {
       const current=()=>marker===state.epoch;
       if(!file || !current()) return;
@@ -728,9 +727,9 @@ async function chatPage(target, epoch) {
       return el('label',{class:'media-picker'},label,pick);
     }
     const record=button('录制语音',async ()=>{
-      if(recording?.state==='recording') {
+      if(recording) {
+        record.disabled=true;
         recording.stop();
-        record.textContent='录制语音';
         return;
       }
       if(!navigator.mediaDevices?.getUserMedia||!globalThis.MediaRecorder?.isTypeSupported('audio/webm')) {
@@ -738,33 +737,40 @@ async function chatPage(target, epoch) {
         return;
       }
       record.disabled=true;
+      let unowned;
+      const reset=()=>{
+        recording=undefined;
+        if(marker!==state.epoch) return false;
+        state.stopRecording=undefined;
+        record.disabled=false;
+        record.textContent='录制语音';
+        return true;
+      };
       try {
         const acquired=await navigator.mediaDevices.getUserMedia({audio:true});
-        if(marker!==state.epoch) {acquired.getTracks().forEach(track=>track.stop());return;}
-        stream=acquired;
-        const chunks=[];
-        const microphone=new MediaRecorder(stream,{mimeType:'audio/webm'});
-        recording=microphone;
-        const maxDuration=setTimeout(()=>{if(microphone.state==='recording') microphone.stop();},120_000);
-        const release=()=>{clearTimeout(maxDuration);acquired.getTracks().forEach(track=>track.stop());};
-        microphone.addEventListener('dataavailable',({data})=>{if(data.size) chunks.push(data);});
-        microphone.addEventListener('error',()=>{release();if(marker===state.epoch) mediaStatus.textContent='录音未完成。';});
-        microphone.addEventListener('stop',()=>{
-          release();
-          if(marker!==state.epoch) return;
-          record.textContent='录制语音';
-          const voice=new File(chunks,'语音消息.webm',{type:'audio/webm'});
-          if(voice.size) void sendMedia(voice,'voice');
-          else mediaStatus.textContent='录音太短，请重试。';
+        unowned=acquired;
+        if(marker!==state.epoch) return;
+        const microphone=new MediaRecorder(acquired,{mimeType:'audio/webm'});
+        unowned=undefined;
+        recording=beginVoiceCapture({
+          recorder:microphone,stream:acquired,schedule:setTimeout,cancelTimer:clearTimeout,
+          onError:()=>{if(reset()) mediaStatus.textContent='录音未完成。';},
+          onReady:chunks=>{
+            if(!reset()) return;
+            const voice=new File(chunks,'语音消息.webm',{type:'audio/webm'});
+            if(voice.size) void sendMedia(voice,'voice');
+            else mediaStatus.textContent='录音太短，请重试。';
+          },
         });
-        microphone.start();
-        state.stopRecording=()=>{release();if(microphone.state==='recording') microphone.stop();};
+        state.stopRecording=()=>recording?.cancel();
         record.textContent='停止并发送语音';
         mediaStatus.textContent='正在录音';
-      } catch(error) {
-        stream?.getTracks().forEach(track=>track.stop());
+      } catch {
         mediaStatus.textContent='无法录音，请检查浏览器麦克风权限。';
-      } finally {record.disabled=false;}
+      } finally {
+        unowned?.getTracks().forEach(track=>track.stop());
+        record.disabled=false;
+      }
     },{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
       mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
