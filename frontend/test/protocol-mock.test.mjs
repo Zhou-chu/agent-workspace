@@ -13,6 +13,8 @@ test('frontend protocol mock returns the shared session, rooms and populated pag
   const { api }=createApiClient({fetchImpl:mock.fetch});
   assert.deepEqual(await api('/api/session'),fixtures.Session);
   assert.deepEqual(await api('/api/rooms'),fixtures.Rooms);
+  assert.deepEqual(await api('/api/rooms/general/members'),fixtures.RoomMembers);
+  assert.deepEqual(await api('/api/rooms/general/read',{method:'POST'}),fixtures.ReadReceipt);
   const page=await collectRoomPages(cursor=>api(path+'?limit=20'+(cursor?'&after='+cursor:'')),null,[],()=>true);
   assert.deepEqual(page,{messages:fixtures.MessagePage.messages,nextCursor:fixtures.MessagePage.nextCursor});
 });

@@ -54,3 +54,5 @@ JSON 错误为 {error:string}，以 HTTP 状态区分。消息字段：id、room
 首批机器可读定义位于 [protocol/](../protocol/README.md)：消息列表/发送/撤回/已读与 WebSocket 事件有 JSON Schema、例子、真实双端契约测试和独立 CI。其余接口仍需逐批补齐。
 
 协议 v0.4 增量：任务列表、创建、带 expectedVersion 的状态更新，以及决定事项列表、创建、选项确认已使用共享 schema 约束，并经真人会话实际 API 集成验证。未包括任务产物、设备/Agent 接口和完整兼容性门禁。
+
+协议 v0.5 增量：房间成员读取使用共享的 Actor 列表定义；实际后端和无后端浏览器测试均覆盖，旧 v0.4 兼容基线不变。房间成员写操作不在本次增量。

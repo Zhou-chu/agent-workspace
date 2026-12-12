@@ -9,7 +9,9 @@ const api=()=>read('openapi.json'), schema=()=>read('schemas.json');
 test('current protocol preserves the prior verified candidate interfaces',()=>{
   assert.equal(baseline.version,'0.4.0');
   assert.equal(read('package.json').version,api().info.version);
-  assert.deepEqual(checkCompatibility(baseline,api(),schema()).violations,[]);
+  const result=checkCompatibility(baseline,api(),schema());
+  assert.deepEqual(result.violations,[]);
+  assert.ok(result.added.includes('operation:get /api/rooms/{roomId}/members'));
 });
 test('a removed message operation is blocked',()=>{
   const a=api();delete a.paths['/api/rooms/{roomId}/messages'].get;
@@ -20,7 +22,7 @@ test('an incompatible task status change is blocked',()=>{
   assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[{entry:'schema:TaskUpdate',reason:'changed'}]);
 });
 test('additive paths require a new protocol version',()=>{
-  const a=api();a.paths['/api/new']={get:{responses:{200:{description:'Success'}}}};
+  const a=api();a.info.version=baseline.version;a.paths['/api/new']={get:{responses:{200:{description:'Success'}}}};
   assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[{entry:'api:version',reason:'additive change requires version increment'}]);
   a.info.version='0.5.0';assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[]);
 });

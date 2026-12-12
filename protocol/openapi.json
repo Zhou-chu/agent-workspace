@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.4.0",
-    "description": "Implemented human IM, attachments, task lifecycle and decision operations; remaining workspace interfaces are not yet specified."
+    "version": "0.5.0",
+    "description": "Implemented human IM, room member reads, attachments, task lifecycle and decision operations; remaining workspace interfaces are not yet specified."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -368,6 +368,44 @@
             }
           }
         }
+      }
+    },
+    "/api/rooms/{roomId}/members": {
+      "parameters": [
+        {
+          "name": "roomId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z-]{1,80}$"
+          }
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/RoomMembers"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the members of a room accessible to the current actor."
       }
     },
     "/api/contacts": {

@@ -39,8 +39,6 @@ async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}
       const {pathname,search}=url;
       if(!pathname.startsWith('/api/'))return route.continue();
       const method=route.request().method();
-      if(method==='POST'&&pathname==='/api/rooms/general/read') return route.fulfill({json:fixtures.ReadReceipt});
-      if(method==="GET"&&pathname==="/api/rooms/general/members") return route.fulfill({json:{members:[fixtures.Session.user]}});
       try {
         const response=await mock.fetch(new URL(pathname+search,fixtureOrigin).href,{method});
         return route.fulfill({status:response.status,json:await response.json()});

@@ -25,6 +25,11 @@ test('actual human task and decision lifecycle conforms to shared contracts',{ti
     const result=validate(responseSchema,data);assert.equal(result.valid,true,JSON.stringify(result.errors));
     return data;
   }
+  const members=await call('/api/rooms/general/members','GET',undefined,200,'RoomMembers');
+  assert.deepEqual(members.members,[(await login.json()).user]);
+  const anonymous=await fetch(origin+'/api/rooms/general/members');
+  assert.equal(anonymous.status,401);
+  assert.equal(validate('Error',await anonymous.json()).valid,true);
   const {task}=await call('/api/tasks','POST',{roomId:'general',title:'Review study notes',description:'Read the draft'},201,'TaskReceipt','TaskCreate');
   assert.equal(task.version,1);
   assert.equal(task.status,'open');

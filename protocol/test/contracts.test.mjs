@@ -60,3 +60,14 @@ test('task and decision contracts retain status, version and ordinary decision c
   const api=await fixture('openapi.json');
   for(const path of ['/api/tasks','/api/tasks/{taskId}','/api/decisions','/api/decisions/{decisionId}/resolve']) assert.ok(api.paths[path],path);
 });
+
+test('room members use the shared Actor shape and include real membership state',async()=>{
+  const {validate}=await import('../index.mjs');
+  const fixtures=await fixture('fixtures.json');
+  const api=await fixture('openapi.json');
+  const members=api.paths['/api/rooms/{roomId}/members'].get;
+  assert.equal(members.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/RoomMembers');
+  assert.equal(validate('RoomMembers',fixtures.RoomMembers).valid,true);
+  assert.equal(validate('RoomMembers',{members:[{...fixtures.Session.user,enabled:1}]}).valid,false);
+  assert.equal(validate('RoomMembers',{members:[]}).valid,true);
+});

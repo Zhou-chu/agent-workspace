@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agentchat.example/protocol/v0.4/schemas.json",
+  "$id": "https://agentchat.example/protocol/v0.5/schemas.json",
   "$defs": {
     "Attachment": {
       "type": "object",
@@ -1113,6 +1113,20 @@
       },
       "required": [
         "decisions"
+      ]
+    },
+    "RoomMembers": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Actor"
+          }
+        }
+      },
+      "required": [
+        "members"
       ]
     }
   }
