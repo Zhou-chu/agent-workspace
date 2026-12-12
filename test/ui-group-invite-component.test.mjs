@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {createGroupInvites} from '../frontend/public/managed-groups.mjs';
+import {createGroupInvites,createManagedMemberPanel} from '../frontend/public/managed-groups.mjs';
 
 test('invite component displays loading failure, retries and declines without opening a room',async t=>{
   const dom=new JSDOM('<body></body>');
@@ -45,4 +45,50 @@ test('invite component displays loading failure, retries and declines without op
   assert.equal(view.toggle.hasAttribute('aria-description'),false);
   view.panel.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   assert.equal(view.panel.hidden,true);
+});
+
+test('an announcement receipt never erases text typed for the next announcement',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document, announcements=[], sendRequests=[];
+  const owner={id:'owner',displayName:'Owner',role:'owner'};
+  function el(tag,attrs={},...children){
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));return node;
+  }
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '10:00',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path) {
+      if(path.endsWith('/announcements')) return {announcements:[...announcements]};
+      if(path.endsWith('/invites')) return {invites:[]};
+      return {role:'owner',members:[owner]};
+    },
+    post(path,{text}) {
+      assert.equal(path,'/api/im/groups/g1/announcements');
+      return new Promise(resolve=>sendRequests.push({text,complete(){
+        announcements.unshift({id:'a'+announcements.length,authorId:'owner',text,createdAt:'2026-12-12T00:00:00Z'});
+        resolve({});
+      }}));
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  doc.body.append(panel);panel.hidden=false;await refresh();
+  const field=()=>panel.querySelector('textarea');
+  const edit=text=>{field().value=text;field().dispatchEvent(new dom.window.Event('input',{bubbles:true}));};
+  const submit=()=>field().closest('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  edit('第一条公告');submit();
+  assert.equal(sendRequests[0].text,'第一条公告');
+  edit('第二条尚未发送');
+  sendRequests[0].complete();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(field().value,'第二条尚未发送');
+  assert.equal(panel.querySelector('.group-announcement p').textContent,'第一条公告');
+  submit();assert.equal(sendRequests[1].text,'第二条尚未发送');
+  sendRequests[1].complete();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(field().value,'');
 });

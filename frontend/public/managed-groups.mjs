@@ -127,7 +127,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
   const body=el('div',{class:'group-admin-content'});
   const panel=el('div',{class:'member-panel managed-member-panel',hidden:''},info,body);
   let details, announcements=[], queue=[], friends, invitationOpen=false;
-  let announcementDraft='', selectedFriend='', pendingConfirmation;
+  let announcementDraft='', announcementRevision=0, selectedFriend='', pendingConfirmation;
   let working=false, refreshing=false, queued=false;
   const opened=()=>active()&&!panel.hidden;
 
@@ -220,14 +220,20 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
   }
 
   function announcementSection(role) {
-    const input=el('textarea',{maxlength:'2000',required:'',rows:'2',oninput:()=>{announcementDraft=input.value;}});
+    const input=el('textarea',{maxlength:'2000',required:'',rows:'2',oninput:()=>{announcementDraft=input.value;announcementRevision++;}});
     input.value=announcementDraft;
     const send=el('button',{type:'submit',class:'primary'},'发布公告');
     const form=el('form',{class:'group-form',onsubmit:event=>{
       event.preventDefault();
       const text=input.value.trim();
       if(!text) return;
-      void execute(send,()=>post(base+'/announcements',{text}),'已发布公告。',()=>{announcementDraft='';});
+      const sentRevision=announcementRevision;
+      void execute(send,()=>post(base+'/announcements',{text}),'已发布公告。',()=>{
+        if(announcementRevision!==sentRevision) return;
+        announcementDraft='';
+        const editor=panel.querySelector('[aria-label="群公告"] textarea');
+        if(editor) editor.value='';
+      });
     }},field('公告内容',input),send);
     return el('section',{'aria-label':'群公告'},el('h2',{},'群公告'),mayManageGroup(role)?form:null,
       listRows(announcements,announcement=>{
