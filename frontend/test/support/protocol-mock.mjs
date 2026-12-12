@@ -8,11 +8,13 @@ export function createProtocolMock(fixtures,{empty=false}={}) {
   const reads=new Set(['/api/session','/api/rooms',messagePath,membersPath]);
   let expired=false;
   let unavailable=false;
+  let historyResponse;
   const sockets=[];
   return {
     sockets,
     expireSession(){expired=true;},
     setUnavailable(value){unavailable=value;},
+    setHistoryResponse(producer){historyResponse=producer;},
     async fetch(path,{method='GET'}={}) {
       const url=new URL(path,'http://fixture.local');
       if(url.origin!=='http://fixture.local'||!((method==='GET'&&reads.has(url.pathname))||(method==='POST'&&url.pathname===readPath))){
@@ -24,6 +26,7 @@ export function createProtocolMock(fixtures,{empty=false}={}) {
       if(url.pathname==='/api/rooms') return Response.json(fixtures.Rooms);
       if(url.pathname===membersPath) return Response.json(fixtures.RoomMembers);
       if(url.pathname===readPath) return Response.json(fixtures.ReadReceipt);
+      if(historyResponse) return Response.json(historyResponse(url.searchParams.get('after')));
       return Response.json(empty
         ? {messages:[],nextCursor:url.searchParams.get('after')??'0',hasMore:false}
         : fixtures.MessagePage);

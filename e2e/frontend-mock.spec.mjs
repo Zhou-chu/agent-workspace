@@ -88,3 +88,37 @@ test('frontend-only browser distinguishes empty room history from an expired ses
     await expect(page.getByLabel('消息正文')).toHaveCount(0);
   });
 });
+
+test('a stalled group history refresh keeps the timeline and recovers after a later notification', async () => {
+  await isolatedFrontend({}, async ({page,origin,sockets,mock}) => {
+    await page.goto(origin);
+    const original=fixtures.MessagePage.messages[0];
+    const message=page.locator('.message .body').getByText(original.body,{exact:true});
+    await expect(message).toBeVisible();
+    await expect.poll(()=>sockets.length).toBe(1);
+
+    const cursors=[];
+    mock.setHistoryResponse(cursor=>{
+      cursors.push(cursor);
+      return cursor===null
+        ? {messages:[],nextCursor:'8',hasMore:true}
+        : {messages:[],nextCursor:'8',hasMore:false};
+    });
+    sockets[0].send(JSON.stringify(fixtures.RealtimeEvent));
+    const error=page.getByText('消息未刷新：会话分页未能继续，请重试。',{exact:true});
+    await expect(error).toBeVisible();
+    await expect(message).toBeVisible();
+    expect(cursors).toEqual([null]);
+
+    const recovered={...original,id:'m2',body:'历史已恢复'};
+    mock.setHistoryResponse(cursor=>{
+      cursors.push(cursor);
+      return {messages:[original,recovered],nextCursor:'8',hasMore:false};
+    });
+    sockets[0].send(JSON.stringify(fixtures.RealtimeEvent));
+    await expect(page.locator('.message .body').getByText(recovered.body,{exact:true})).toBeVisible();
+    await expect(error).not.toBeVisible();
+    await expect(message).toBeVisible();
+    expect(cursors).toEqual([null,null]);
+  });
+});
