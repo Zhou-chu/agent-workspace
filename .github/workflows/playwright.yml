@@ -23,4 +23,4 @@ jobs:
       - run: npm --prefix frontend run build
       - run: npm --prefix e2e ci --ignore-scripts
       - run: npx --prefix e2e --no-install playwright install --with-deps chromium
-      - run: npm --prefix e2e test
+      - run: npm --prefix e2e test -- human-im.spec.mjs

@@ -1,0 +1,92 @@
+import { chromium, expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createProtocolMock } from '../frontend/test/support/protocol-mock.mjs';
+
+const fixtureOrigin='http://fixture.local';
+const fixtures=JSON.parse(readFileSync(new URL('../protocol/fixtures.json',import.meta.url),'utf8'));
+const rooms={rooms:[{...fixtures.Rooms.rooms[0],id:'general',managed:false}]};
+const browserFixtures={...fixtures,Rooms:rooms,Session:{...fixtures.Session,managedGroups:false}};
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8'};
+
+async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
+  // No backend is started. Only named, built frontend assets can be served.
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-model.mjs','host-model.mjs','managed-groups.mjs','api-client.mjs'];
+  const assets=new Map(manifest.map(name=>['/'+name,{
+    type:mime[name.slice(name.lastIndexOf('.'))],
+    bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
+  }]));
+  const server=createServer((req,res)=>{
+    const asset=assets.get(req.url==='/'?'/index.html':req.url);
+    if(!asset){res.writeHead(404).end();return;}
+    res.writeHead(200,{'Content-Type':asset.type}).end(asset.bytes);
+  }).listen(0,'127.0.0.1');
+  let browser;
+  try {
+    await once(server,'listening');
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    const mock=createProtocolMock(browserFixtures,{empty});
+    const sockets=[];
+    const missed=[];
+    if(unavailable) mock.setUnavailable(true);
+    if(expired) mock.expireSession();
+    await page.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==origin){missed.push(url.origin);return route.abort();}
+      const {pathname,search}=url;
+      if(!pathname.startsWith('/api/'))return route.continue();
+      const method=route.request().method();
+      if(method==='POST'&&pathname==='/api/rooms/general/read') return route.fulfill({json:fixtures.ReadReceipt});
+      if(method==="GET"&&pathname==="/api/rooms/general/members") return route.fulfill({json:{members:[fixtures.Session.user]}});
+      try {
+        const response=await mock.fetch(new URL(pathname+search,fixtureOrigin).href,{method});
+        return route.fulfill({status:response.status,json:await response.json()});
+      } catch {
+        missed.push(method+' '+pathname);
+        return route.abort();
+      }
+    });
+    await page.routeWebSocket('**/ws',socket=>sockets.push(socket));
+    await check({page,origin,sockets,mock});
+    expect(missed).toEqual([]);
+  } finally {
+    await browser?.close();
+    await new Promise(resolve=>server.close(resolve));
+  }
+}
+
+test('frontend-only browser renders shared history, handles a service error and reconnects', async () => {
+  await isolatedFrontend({},async({page,origin,sockets,mock})=>{
+    await page.goto(origin);
+    await expect(page.getByRole('heading',{name:'Demo group'})).toBeVisible();
+    await expect(page.locator('.message .body')).toContainText(fixtures.MessagePage.messages[0].body);
+    await expect.poll(()=>sockets.length).toBe(1);
+    mock.setUnavailable(true);
+    sockets[0].send(JSON.stringify(fixtures.RealtimeEvent));
+    await expect(page.getByText('消息未刷新：Fixture service unavailable')).toBeVisible();
+    mock.setUnavailable(false);
+    await sockets[0].close();
+    await expect.poll(()=>sockets.length).toBe(2);
+    sockets[1].send(JSON.stringify(fixtures.RealtimeEvent));
+    await expect(page.getByText('消息未刷新：Fixture service unavailable')).not.toBeVisible();
+    await expect(page.locator('.message .body')).toHaveCount(1);
+  });
+});
+
+test('frontend-only browser distinguishes empty room history from an expired session',async()=>{
+  await isolatedFrontend({empty:true},async({page,origin})=>{
+    await page.goto(origin);
+    await expect(page.getByRole('heading',{name:'Demo group'})).toBeVisible();
+    await expect(page.locator('.message .body')).toHaveCount(0);
+    await expect(page.getByLabel('消息正文')).toBeVisible();
+  });
+  await isolatedFrontend({expired:true},async({page,origin})=>{
+    await page.goto(origin);
+    await expect(page.getByRole('heading',{name:'AgentChat'})).toBeVisible();
+    await expect(page.getByLabel('访问密钥')).toBeVisible();
+    await expect(page.getByLabel('消息正文')).toHaveCount(0);
+  });
+});

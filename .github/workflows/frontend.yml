@@ -36,3 +36,19 @@ jobs:
             frontend/gateway/index.mjs
           if-no-files-found: error
           retention-days: 7
+  browser-mock:
+    name: Frontend browser with protocol fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix frontend run build
+      - run: npm --prefix e2e ci --ignore-scripts --no-audit --no-fund
+      - run: npx --prefix e2e --no-install playwright install --with-deps chromium
+      - run: npm --prefix e2e test -- frontend-mock.spec.mjs

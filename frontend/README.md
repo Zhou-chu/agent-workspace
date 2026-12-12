@@ -21,3 +21,10 @@ shared protocol fixtures for session, rooms, populated and empty history, 503,
 and rejects unmodelled requests; it is not included in the built artifact. This
 is separate from real-browser IM against the integrated backend. It does not
 enable or publish a mock preview deployment.
+
+The separate **Frontend browser with protocol fixtures** job starts only the built
+frontend and checks visible history, empty state, error recovery, stale login and
+WebSocket reconnection using Chromium. Run it locally after building and installing
+the `e2e/` Playwright browser: `npm --prefix e2e test -- frontend-mock.spec.mjs`.
+The integrated Playwright IM job still exercises `human-im.spec.mjs` against a real
+local backend. The mock is not a deployment service or an authentication provider.
