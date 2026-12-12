@@ -40,7 +40,12 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   const sockets=[];
   const observedReads=[];
   class TestSocket extends EventTarget {
-    constructor(){super();sockets.push(this);}
+    constructor(){
+      super();
+      sockets.push(this);
+      // Follow the browser event order: open before any message delivery.
+      queueMicrotask(()=>this.dispatchEvent(new Event('open')));
+    }
     close(){this.dispatchEvent(new Event('close'));}
     message(value){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(value)}));}
   }

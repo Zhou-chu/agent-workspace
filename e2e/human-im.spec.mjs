@@ -490,3 +490,42 @@ test('three humans review group invitations, transfer authority and remove acces
     finally { await phase('stop split application',stop); }
   }
 });
+
+test('an expired attachment session returns to login without submitting the file again', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    let uploads=0;
+    await page.route('**/attachments',async route=>{
+      const request=route.request();
+      if(request.method()!=='POST') return route.continue();
+      uploads++;
+      // Send only this request without a session to the real gateway. Other
+      // background reads cannot win the race and trigger login independently.
+      const original=request.headers();
+      const headers={origin};
+      for(const name of ['content-type','x-agentchat-media-kind','x-agentchat-file-name','x-agentchat-request-id']) {
+        headers[name]=original[name];
+      }
+      const response=await fetch(request.url(),{method:'POST',headers,body:request.postDataBuffer()});
+      await route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+    });
+    const expired=page.waitForResponse(response=>response.url().endsWith('/attachments')&&response.request().method()==='POST');
+    await page.getByLabel('发送文件',{exact:true}).setInputFiles({
+      name:'会议笔记.txt',mimeType:'text/plain',buffer:Buffer.from('synthetic meeting notes'),
+    });
+    expect((await expired).status()).toBe(401);
+    await expect(page.getByText('登录已失效，请重新登录。',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'重试附件',exact:true})).toHaveCount(0);
+    await page.getByLabel('访问密钥').fill(ownerKey);
+    await page.getByRole('button',{name:'登录',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'General',exact:true})).toBeVisible();
+    expect(uploads).toBe(1);
+    await expect(page.locator('.message').getByText('会议笔记.txt',{exact:true})).toHaveCount(0);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});

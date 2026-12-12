@@ -710,7 +710,9 @@ async function chatPage(target, epoch) {
         if(current()) mediaStatus.textContent='';
         await refresh(true,true);
       } catch(error) {
-        if(current()) mediaStatus.replaceChildren(
+        if(!current()) return;
+        if(error.status===401) return mountLogin('登录已失效，请重新登录。');
+        mediaStatus.replaceChildren(
           el('span',{},'未确认附件发送：'+error.message),
           button('重试附件',()=>sendMedia(file,kind,attachmentId),{class:'subtle'}));
       }
