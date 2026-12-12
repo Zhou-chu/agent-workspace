@@ -120,3 +120,17 @@ test('workspace room creation and membership remain distinct from managed group 
   assert.equal(validate('WorkspaceMemberChange',{agentId:'helper',member:'false'}).valid,false);
   assert.equal(validate('WorkspaceMemberReceipt',{roomId:'general',member:false}).valid,false);
 });
+
+test('reminder responses distinguish a pending mention, a notification, a cancelled source and a blocked context',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  const api=await fixture('openapi.json');
+  assert.equal(api.paths['/api/reminders'].get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/ReminderList');
+  const reminder=examples.ReminderList.reminders[0];
+  for(const status of ['pending','notification','cancelled','blocked_no_execution_context']){
+    assert.equal(validate('ReminderList',{reminders:[{...reminder,status}]}).valid,true,status);
+  }
+  assert.equal(validate('ReminderList',{reminders:[]}).valid,true);
+  assert.equal(validate('ReminderList',{reminders:[{...reminder,status:'running'}]}).valid,false);
+  assert.equal(validate('ReminderList',{reminders:[{...reminder,message:{id:'m1'}}]}).valid,false);
+});

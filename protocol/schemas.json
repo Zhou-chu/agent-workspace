@@ -1447,6 +1447,53 @@
           "additionalProperties": false
         }
       ]
+    },
+    "Reminder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "notification",
+            "cancelled",
+            "blocked_no_execution_context"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "message",
+        "status",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderList": {
+      "type": "object",
+      "properties": {
+        "reminders": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Reminder"
+          }
+        }
+      },
+      "required": [
+        "reminders"
+      ],
+      "additionalProperties": false
     }
   }
 }

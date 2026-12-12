@@ -117,3 +117,49 @@ test('actual agent identity can be created, listed and disabled without echoing 
   await call(route,token,undefined,401,'Error');
   assert.deepEqual(await call(route,ownerKey,undefined,200,'AgentIdentityList'),{agents:[{...agent,enabled:false}]});
 });
+
+test('actual reminder inbox distinguishes ordinary history from a retractable mention',{timeout:7000},async t=>{
+  const store=openWorkspace(':memory:','Owner');
+  const ownerKey=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:ownerKey,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  async function call(path,key,body,expected,schema){
+    const res=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{
+      Origin:origin,...(key?{Authorization:'Bearer '+key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})
+    },body:body===undefined?undefined:JSON.stringify(body)});
+    const data=await res.json();
+    assert.equal(res.status,expected,JSON.stringify(data));
+    const result=validate(schema,data);
+    assert.equal(result.valid,true,JSON.stringify(result.errors));
+    return data;
+  }
+  const {agent,token}=await call('/api/agents',ownerKey,{name:'Reading helper'},201,'AgentRegistration');
+  const {room}=await call('/api/rooms',ownerKey,{name:'Reading group'},201,'RoomReceipt');
+  const base='/api/rooms/'+room.id;
+  await call(base+'/members',ownerKey,{agentId:agent.id,member:true},200,'WorkspaceMemberReceipt');
+  const inbox='/api/reminders';
+  await call(inbox,null,undefined,401,'Error');
+  const ordinary={clientRequestId:'ordinary-1',body:'Reading list posted',mentions:[]};
+  const {message:note}=await call(base+'/messages',ownerKey,ordinary,201,'MessageReceipt');
+  const history=await call(base+'/messages',token,undefined,200,'MessagePage');
+  assert.deepEqual(history.messages,[note]);
+  assert.deepEqual(await call(inbox,token,undefined,200,'ReminderList'),{reminders:[]});
+  const request={clientRequestId:'mention-1',body:'Please read page one',mentions:[agent.id]};
+  const {message}=await call(base+'/messages',ownerKey,request,201,'MessageReceipt');
+  assert.deepEqual(await call(base+'/messages',ownerKey,request,201,'MessageReceipt'),{message});
+  const {reminders:[reminder,...extra]}=await call(inbox,token,undefined,200,'ReminderList');
+  assert.equal(extra.length,0);
+  assert.equal(reminder.status,'pending');
+  assert.deepEqual(reminder.message,message);
+  assert.deepEqual(await call(inbox,ownerKey,undefined,200,'ReminderList'),{reminders:[]});
+  const {message:retracted}=await call(base+'/messages/'+message.id+'/retract',ownerKey,{},200,'MessageReceipt');
+  assert.ok(retracted.retractedAt);
+  assert.equal(retracted.body,'');
+  assert.deepEqual(await call(inbox,token,undefined,200,'ReminderList'),{
+    reminders:[{...reminder,message:retracted,status:'cancelled'}]
+  });
+  await call(base+'/members',ownerKey,{agentId:agent.id,member:false},200,'WorkspaceMemberReceipt');
+  assert.deepEqual(await call(inbox,token,undefined,200,'ReminderList'),{reminders:[]});
+});
