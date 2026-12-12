@@ -163,3 +163,34 @@ test('actual reminder inbox distinguishes ordinary history from a retractable me
   await call(base+'/members',ownerKey,{agentId:agent.id,member:false},200,'WorkspaceMemberReceipt');
   assert.deepEqual(await call(inbox,token,undefined,200,'ReminderList'),{reminders:[]});
 });
+
+test('actual host inventory exposes status only to its human owner',{timeout:7000},async t=>{
+  let clock=Date.parse('2026-12-13T00:00:00.000Z');
+  const store=openWorkspace(':memory:','Owner',{clock:()=>clock});
+  const ownerKey=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:ownerKey,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const agent=store.createAgent(store.owner,{name:'Reader'});
+  const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({token:ownerKey})});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  const list=(headers={})=>fetch(origin+'/api/hosts',{headers});
+  for(const [key,code] of [[null,401],[agent.token,403]]){
+    const res=await list(key?{Authorization:'Bearer '+key}:{});assert.equal(res.status,code);
+    assert.equal(validate('Error',await res.json()).valid,true);
+  }
+  assert.deepEqual(await (await list({Cookie:cookie})).json(),{hosts:[]});
+  const {host:first}=store.hosts.register(store.owner,{name:'First'});
+  clock+=1000;
+  const {host:second,token}=store.hosts.register(store.owner,{name:'Second'});
+  store.hosts.heartbeat(store.hosts.authenticate(token),{});
+  const res=await list({Cookie:cookie});
+  assert.equal(res.status,200);
+  const data=await res.json();
+  assert.equal(validate('HostList',data).valid,true);
+  assert.deepEqual(data.hosts.map(h=>[h.id,h.status]),[[second.id,'online'],[first.id,'never_seen']]);
+  assert.equal(data.hosts[0].lastSeenAt,new Date(clock).toISOString());
+  assert.equal(data.hosts[1].lastSeenAt,null);
+});

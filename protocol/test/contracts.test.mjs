@@ -134,3 +134,23 @@ test('reminder responses distinguish a pending mention, a notification, a cancel
   assert.equal(validate('ReminderList',{reminders:[{...reminder,status:'running'}]}).valid,false);
   assert.equal(validate('ReminderList',{reminders:[{...reminder,message:{id:'m1'}}]}).valid,false);
 });
+
+test('host inventory is read-only and never includes credentials',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  const api=await fixture('openapi.json');
+  const route=api.paths['/api/hosts'];
+  assert.deepEqual(Object.keys(route),['get']);
+  assert.deepEqual(route.get.security,[{humanSession:[]}]);
+  assert.ok(route.get.security.every(entry=>Object.keys(entry).every(key=>api.components.securitySchemes[key])));
+  assert.equal(route.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/HostList');
+  const host=examples.HostList.hosts[0];
+  assert.equal(validate('HostList',{hosts:[]}).valid,true);
+  for(const status of ['never_seen','online','offline','revoked']) {
+    assert.equal(validate('HostList',{hosts:[{...host,status}]}).valid,true,status);
+  }
+  assert.equal(validate('HostList',{hosts:[{...host,status:'running'}]}).valid,false);
+  for(const key of ['token','token_hash','ownerId']) {
+    assert.equal(validate('HostList',{hosts:[{...host,[key]:'internal'}]}).valid,false,key);
+  }
+});

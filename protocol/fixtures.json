@@ -411,5 +411,16 @@
         "createdAt": "2026-11-28T12:00:00.000Z"
       }
     ]
+  },
+  "HostList": {
+    "hosts": [
+      {
+        "id": "3b229268-2013-4cd6-9436-af46b34705e5",
+        "name": "书房电脑",
+        "status": "never_seen",
+        "createdAt": "2026-12-13T00:00:00.000Z",
+        "lastSeenAt": null
+      }
+    ]
   }
 }

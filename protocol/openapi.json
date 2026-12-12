@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.9.0",
-    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms and the scoped reminder inbox; host and native-session interfaces are not yet specified."
+    "version": "0.10.0",
+    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms and the scoped reminder inbox, and the read-only host inventory. Host mutations and native sessions are not yet specified."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -1996,6 +1996,48 @@
           },
           "default": {
             "description": "Request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hosts": {
+      "get": {
+        "description": "Owner-only read of the 100 most recently registered hosts, newest first. No credentials, execution controls, or status-check receipts appear in this response.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Host inventory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/HostList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
             "content": {
               "application/json": {
                 "schema": {

@@ -1494,6 +1494,63 @@
         "reminders"
       ],
       "additionalProperties": false
+    },
+    "HostInventoryItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "status": {
+          "enum": [
+            "never_seen",
+            "online",
+            "offline",
+            "revoked"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lastSeenAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "createdAt",
+        "lastSeenAt"
+      ],
+      "additionalProperties": false
+    },
+    "HostList": {
+      "type": "object",
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/HostInventoryItem"
+          }
+        }
+      },
+      "required": [
+        "hosts"
+      ],
+      "additionalProperties": false
     }
   }
 }
