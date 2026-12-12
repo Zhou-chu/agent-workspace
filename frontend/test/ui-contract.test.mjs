@@ -312,3 +312,27 @@ test('microphone tracks are released even if the recorder cannot start', () => {
   assert.throws(f.capture,/cannot start/);
   assert.deepEqual(f.events,['track-stopped']);
 });
+
+test('read receipts never send an older cursor after a timeline refresh', async () => {
+  let visible = '10';
+  let resolveFirst;
+  const sent = [];
+  const observe = createReadAcknowledger({
+    visibleCursor: () => visible,
+    send: cursor => {
+      sent.push(cursor);
+      return cursor === '10' ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve();
+    },
+    onAccepted: () => {},
+    onError: assert.fail,
+  });
+  const first = observe();
+  visible = '9';
+  resolveFirst();
+  await first;
+  await observe();
+  assert.deepEqual(sent, ['10']);
+  visible = '11';
+  await observe();
+  assert.deepEqual(sent, ['10', '11']);
+});

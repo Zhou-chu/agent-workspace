@@ -59,9 +59,13 @@ export function visibleReadCursor({ active, focused, visible, conversationVisibl
 // only after another user or realtime observation, not in a tight loop.
 export function createReadAcknowledger({visibleCursor, send, onAccepted, onError}) {
   let acknowledged = null, reading = false;
+  // Visible cursors are canonical decimal strings. Compare without coercion.
+  const advances = cursor => Boolean(cursor && (acknowledged === null ||
+    cursor.length > acknowledged.length ||
+    (cursor.length === acknowledged.length && cursor > acknowledged)));
   return async function acknowledge() {
     const cursor = visibleCursor();
-    if (!cursor || reading || cursor === acknowledged) return;
+    if (reading || !advances(cursor)) return;
     reading = true;
     try {
       await send(cursor);
@@ -73,7 +77,7 @@ export function createReadAcknowledger({visibleCursor, send, onAccepted, onError
       reading = false;
       if (acknowledged === cursor) {
         const next = visibleCursor();
-        if (next && next !== cursor) void acknowledge();
+        if (advances(next)) void acknowledge();
       }
     }
   };
