@@ -52,8 +52,8 @@ function inviteList({el, button, listRows}, invites, userId, managerQueue, onAct
 export function createGroupInvites(ui, {userId, active, openRoom}) {
   const {el,iconButton,notice,api}=ui;
   const content=el('div',{class:'group-invite-content'});
-  const info=notice('status');
-  const panel=el('section',{id:'group-invites','aria-label':'群聊邀请',class:'contact-panel',hidden:''},info,content);
+  const info=notice('status'), loadError=notice('status');
+  const panel=el('section',{id:'group-invites','aria-label':'群聊邀请',class:'contact-panel',hidden:''},info,loadError,content);
   let inFlight=false, queued=false, working=false, last;
   const opened=()=>active()&&!panel.hidden;
   const badge=el('span',{class:'group-invite-badge','aria-hidden':'true',hidden:''});
@@ -97,6 +97,7 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     try {
       const {invites}=await api('/api/im/group-invites');
       if(!active()||queued) return;
+      loadError.textContent='';
       const count=invites.filter(invite=>invite.userId===userId&&invite.status==='pending_acceptance').length;
       badge.hidden=!count;
       badge.textContent=count>99?'99+':String(count);
@@ -110,7 +111,7 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
         }
       }
     } catch(error) {
-      if(opened()) info.textContent=error.message;
+      if(opened()&&!queued) loadError.textContent=error.message;
     } finally {
       inFlight=false;
       if(queued){queued=false;void refresh();}

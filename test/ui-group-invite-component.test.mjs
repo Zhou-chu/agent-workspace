@@ -35,6 +35,7 @@ test('invite component displays loading failure, retries and declines without op
   assert.match(view.panel.textContent,/暂时无法加载/);
   failure=false;await view.refresh();
   assert.match(view.panel.textContent,/加入后可以查看群聊历史消息与公告/);
+  assert.doesNotMatch(view.panel.textContent,/暂时无法加载/);
   const decline=[...view.panel.querySelectorAll('button')].find(b=>b.textContent==='拒绝群聊邀请');
   assert.ok(decline);
   decline.click();
