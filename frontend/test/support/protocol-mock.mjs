@@ -1,0 +1,35 @@
+// Test-only transport. No credentials, backend, persistence or fallback network.
+export function createProtocolMock(fixtures,{empty=false}={}) {
+  const session=fixtures.Session;
+  const messagePath='/api/rooms/'+encodeURIComponent(fixtures.RealtimeEvent.roomId)+'/messages';
+  let expired=false;
+  let unavailable=false;
+  const sockets=[];
+  return {
+    sockets,
+    expireSession(){expired=true;},
+    setUnavailable(value){unavailable=value;},
+    async fetch(path,{method='GET'}={}) {
+      const url=new URL(path,'http://fixture.local');
+      if(url.origin!=='http://fixture.local'||method!=='GET'||!['/api/session','/api/rooms',messagePath].includes(url.pathname)){
+        throw new Error(`Unhandled frontend fixture ${method} ${path}`);
+      }
+      if(expired) return Response.json(fixtures.Error,{status:401});
+      if(unavailable) return Response.json({error:'Fixture service unavailable'},{status:503});
+      if(url.pathname==='/api/session') return Response.json(session);
+      if(url.pathname==='/api/rooms') return Response.json(fixtures.Rooms);
+      return Response.json(empty
+        ? {messages:[],nextCursor:url.searchParams.get('after')??'0',hasMore:false}
+        : fixtures.MessagePage);
+    },
+    connect(url) {
+      if(url.pathname!=='/ws') throw new Error('Unhandled frontend socket '+url.pathname);
+      const socket=new EventTarget();
+      socket.open=()=>socket.dispatchEvent(new Event('open'));
+      socket.close=()=>socket.dispatchEvent(new Event('close'));
+      socket.emitFixture=()=>socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(fixtures.RealtimeEvent)}));
+      sockets.push(socket);
+      return socket;
+    },
+  };
+}
