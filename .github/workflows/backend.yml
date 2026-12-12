@@ -32,7 +32,7 @@ jobs:
             import {mkdir,copyFile} from "node:fs/promises";
             import {join} from "node:path";
             const root=join(process.env.RUNNER_TEMP,"agentchat-backend");
-            const files=["server/api.mjs","server/artifacts.mjs","server/hosts.mjs","server/im-attachments.mjs","server/im-contacts.mjs","server/im-group-http.mjs","server/im-groups.mjs","server/im-realtime.mjs","server/index.mjs","server/session-bindings.mjs","server/workspace.mjs","server/package.json","server/package-lock.json","server/README.md","server/test/backend.test.mjs","storage/index.mjs"];
+            const files=["server/api.mjs","server/artifacts.mjs","server/host-status.mjs","server/hosts.mjs","server/im-attachments.mjs","server/im-contacts.mjs","server/im-group-http.mjs","server/im-groups.mjs","server/im-realtime.mjs","server/index.mjs","server/session-bindings.mjs","server/workspace.mjs","server/package.json","server/package-lock.json","server/README.md","server/test/backend.test.mjs","storage/index.mjs"];
             await mkdir(join(root,"server","test"),{recursive:true});
             await mkdir(join(root,"storage"),{recursive:true});
             for(const file of files) await copyFile(file,join(root,file));'
