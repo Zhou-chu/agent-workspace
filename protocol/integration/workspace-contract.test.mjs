@@ -63,3 +63,37 @@ test('actual human task and decision lifecycle conforms to shared contracts',{ti
   assert.equal(resolved.response,'A');
   assert.deepEqual((await call('/api/decisions','GET',undefined,200,'DecisionList')).decisions,[resolved]);
 });
+
+test('actual agent identity can be created, listed and disabled without echoing the credential',{timeout:7000},async t=>{
+  const store=openWorkspace(':memory:','Owner');
+  const ownerKey=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:ownerKey,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const req=(path,key,body)=>fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{
+    Origin:origin,...(key?{Authorization:'Bearer '+key}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})
+  },body:body===undefined?undefined:JSON.stringify(body)});
+  async function call(path,key,body,status,schema){
+    const res=await req(path,key,body);assert.equal(res.status,status);
+    const data=await res.json();assert.equal(validate(schema,data).valid,true,schema);
+    return data;
+  }
+  const route='/api/agents';
+  assert.deepEqual(await call(route,ownerKey,undefined,200,'AgentIdentityList'),{agents:[]});
+  await call(route,null,undefined,401,'Error');
+  await call(route,ownerKey,{name:'   '},400,'Error');
+  const {agent,token}=await call(route,ownerKey,{name:' 本地助手 '},201,'AgentRegistration');
+  assert.equal(agent.name,'本地助手');
+  assert.equal(agent.ownerId,'owner');
+  assert.equal(agent.enabled,true);
+  assert.deepEqual(await call(route,ownerKey,undefined,200,'AgentIdentityList'),{agents:[agent]});
+  assert.deepEqual(await call(route,token,undefined,200,'AgentIdentityList'),{agents:[]});
+  await call(route,token,{name:'Second agent'},403,'Error');
+  const enabled=route+'/'+agent.id+'/enabled';
+  await call(enabled,ownerKey,{enabled:'false'},400,'Error');
+  await call(enabled,token,{enabled:false},403,'Error');
+  assert.deepEqual(await call(enabled,ownerKey,{enabled:false},200,'AgentIdentityReceipt'),{agent:{...agent,enabled:false}});
+  await call(route,token,undefined,401,'Error');
+  assert.deepEqual(await call(route,ownerKey,undefined,200,'AgentIdentityList'),{agents:[{...agent,enabled:false}]});
+});

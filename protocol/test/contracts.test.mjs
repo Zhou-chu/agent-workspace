@@ -89,3 +89,20 @@ test('task artifact metadata is distinct from the UTF-8 download',async()=>{
   assert.equal(validate('ArtifactReceipt',{artifact:{...fixtures.ArtifactReceipt.artifact,text:'Notes'}}).valid,false);
   assert.equal(validate('ArtifactReceipt',{artifact:{...fixtures.ArtifactReceipt.artifact,bytes:0}}).valid,false);
 });
+
+test('agent registration credentials never belong to list or enable receipts',async()=>{
+  const {validate}=await import('../index.mjs');
+  const examples=await fixture('fixtures.json');
+  const api=await fixture('openapi.json');
+  const routes=api.paths['/api/agents'];
+  assert.equal(routes.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/AgentIdentityList');
+  assert.equal(routes.post.responses['201'].content['application/json'].schema.$ref,'./schemas.json#/$defs/AgentRegistration');
+  assert.equal(api.paths['/api/agents/{agentId}/enabled'].post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/AgentEnabled');
+  const {agent,token}=examples.AgentRegistration;
+  assert.equal(validate('AgentRegister',{name:'   '}).valid,false);
+  assert.equal(validate('AgentEnabled',{enabled:'false'}).valid,false);
+  assert.equal(validate('AgentIdentityList',{agents:[{...agent,token}]}).valid,false);
+  assert.equal(validate('AgentIdentityReceipt',{agent,token}).valid,false);
+  assert.equal(validate('AgentRegistration',{agent,token:'wrong-format'}).valid,false);
+  assert.equal(validate('AgentIdentityReceipt',{agent:{...agent,kind:'human'}}).valid,false);
+});

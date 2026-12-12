@@ -333,5 +333,48 @@
       "bytes": 36,
       "createdAt": "2026-11-28T12:00:00.000Z"
     }
+  },
+  "AgentIdentity": {
+    "id": "e349d49a-1950-428d-aa55-d54d8b5a6f26",
+    "kind": "agent",
+    "name": "本地助手",
+    "ownerId": "owner",
+    "enabled": true
+  },
+  "AgentIdentityList": {
+    "agents": [
+      {
+        "id": "e349d49a-1950-428d-aa55-d54d8b5a6f26",
+        "kind": "agent",
+        "name": "本地助手",
+        "ownerId": "owner",
+        "enabled": true
+      }
+    ]
+  },
+  "AgentRegister": {
+    "name": "本地助手"
+  },
+  "AgentEnabled": {
+    "enabled": false
+  },
+  "AgentRegistration": {
+    "agent": {
+      "id": "e349d49a-1950-428d-aa55-d54d8b5a6f26",
+      "kind": "agent",
+      "name": "本地助手",
+      "ownerId": "owner",
+      "enabled": true
+    },
+    "token": "aw_agent_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "AgentIdentityReceipt": {
+    "agent": {
+      "id": "e349d49a-1950-428d-aa55-d54d8b5a6f26",
+      "kind": "agent",
+      "name": "本地助手",
+      "ownerId": "owner",
+      "enabled": false
+    }
   }
 }

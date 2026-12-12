@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Implemented human IM, room member reads, attachments, task lifecycle and decision operations; remaining workspace interfaces are not yet specified."
   },
   "paths": {
@@ -758,6 +758,16 @@
       },
       "post": {
         "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/GroupInviteReceipt"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Success",
             "content": {
@@ -774,16 +784,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "./schemas.json#/$defs/Error"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "./schemas.json#/$defs/GroupInviteReceipt"
                 }
               }
             }
@@ -1651,6 +1651,179 @@
           },
           "default": {
             "description": "Request failed (no body for HEAD)"
+          }
+        }
+      }
+    },
+    "/api/agents": {
+      "get": {
+        "summary": "List Agent identities without credentials",
+        "description": "Returns identities owned by the authenticated human owner. An authenticated Agent receives an empty list. A non-owner human is denied in the managed IM runtime.",
+        "responses": {
+          "200": {
+            "description": "Agent identity list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/AgentIdentityList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted for this identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Register an Agent identity as the human owner",
+        "description": "Returns the Agent bearer credential once. Store it securely; do not log it or expect it from the list endpoint. This operation is not idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/AgentRegister"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New Agent identity and one-time credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/AgentRegistration"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted for this identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agents/{agentId}/enabled": {
+      "parameters": [
+        {
+          "name": "agentId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z-]{1,80}$"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Enable or disable the specified Agent as its human owner",
+        "description": "Disabling invalidates authentication while disabled and cancels pending reminders. This route does not return or rotate the Agent bearer credential.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/AgentEnabled"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Agent identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/AgentIdentityReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted for this identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
           }
         }
       }
