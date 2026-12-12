@@ -35,7 +35,7 @@ test('offline room catch-up advances over all pages and preserves one copy of ea
   const requested=[];
   const result=await collectRoomPages(async cursor=>{requested.push(cursor);return pages.get(cursor);},null,[],()=>true);
   assert.deepEqual(requested,[null,'2','3']);
-  assert.deepEqual(result,{messages:[{id:'first'},overlapping,{id:'third'},{id:'fourth'}],nextCursor:'4'});
+  assert.deepEqual(result,{messages:[{id:'first'},overlapping,{id:'third'},{id:'fourth'}],nextCursor:'4',hasMore:false});
 });
 
 test('room catch-up rejects a stuck cursor and discards a superseded conversation', async () => {
@@ -66,7 +66,7 @@ test('friend request actions never open a DM until explicit confirmation', () =>
 
 test('room catch-up preserves old entries and cursor when an empty terminal page arrives',async()=>{
   const previous=[{id:'one',body:'stored'}];
-  assert.deepEqual(await collectRoomPages(async()=>({messages:[],hasMore:false}),'4',previous,()=>true),{messages:previous,nextCursor:'4'});
+  assert.deepEqual(await collectRoomPages(async()=>({messages:[],hasMore:false}),'4',previous,()=>true),{messages:previous,nextCursor:'4',hasMore:false});
   await assert.rejects(collectRoomPages(async()=>({messages:[],hasMore:true}),'4',previous,()=>true),/分页/);
 });
 
@@ -335,4 +335,30 @@ test('read receipts never send an older cursor after a timeline refresh', async 
   visible = '11';
   await observe();
   assert.deepEqual(sent, ['10', '11']);
+});
+
+test('group refresh stops at its existing message budget and preserves explicit paging', async () => {
+  const requested=[];
+  const result=await collectRoomPages(async cursor=>{
+    requested.push(cursor);
+    return cursor===null
+      ? {messages:[{id:'one'},{id:'two'}],nextCursor:'2',hasMore:true}
+      : {messages:[{id:'three'},{id:'four'}],nextCursor:'4',hasMore:true};
+  },null,[],()=>true,{maxMessages:3});
+  assert.deepEqual(requested,[null,'2']);
+  assert.deepEqual(result,{messages:[{id:'one'},{id:'two'},{id:'three'},{id:'four'}],nextCursor:'4',hasMore:true});
+});
+
+test('a bounded refresh rejects an empty intermediate page rather than issuing repeated reads', async () => {
+  let requests=0;
+  await assert.rejects(collectRoomPages(async ()=>{
+    requests++;
+    return {messages:[],nextCursor:String(requests),hasMore:requests<3};
+  },null,[],()=>true,{maxMessages:60}),/分页/);
+  assert.equal(requests,1);
+});
+
+test('a bounded refresh rejects a repeated cursor even if the page meets the budget', async () => {
+  await assert.rejects(collectRoomPages(async ()=>({messages:[{id:'one'}],nextCursor:'7',hasMore:true}),
+    '7',[],()=>true,{maxMessages:1}),/分页/);
 });

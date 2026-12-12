@@ -641,43 +641,27 @@ async function chatPage(target, epoch) {
       if (!fromStart && state.cursor != null) query.set('after', state.cursor);
       if (thread) query.set('thread', thread.id);
       try {
-        // Phase 1 automatically catches up private conversations. Group and
-        // thread history retain their explicit bounded paging behavior.
-        if(modern&&direct&&!thread) {
+        // Catch up private chats completely; group/thread refresh retains the
+        // existing bounded history and an explicit "load more" control.
+        const catchUp = modern&&direct&&!thread;
+        if(catchUp||fromStart) {
           const batch=await collectRoomPages(cursor=>{
             if(cursor!=null) query.set('after',cursor); else query.delete('after');
             return api(path+'?'+query.toString());
-          },fromStart?null:state.cursor,fromStart?[]:state.items,()=>marker===state.epoch);
+          },fromStart?null:state.cursor,fromStart?[]:state.items,()=>marker===state.epoch,
+          {maxMessages:catchUp?Infinity:state.items.length+60});
           if(!batch||marker!==state.epoch) return;
-          const changed=renderedCursor===null||JSON.stringify(batch.messages)!==JSON.stringify(state.items);
+          const changed=renderedCursor===null||state.hasMore!==batch.hasMore||JSON.stringify(batch.messages)!==JSON.stringify(state.items);
           state.items=batch.messages;
           state.cursor=batch.nextCursor;
-          state.hasMore=false;
+          state.hasMore=batch.hasMore;
           if(changed) paintFeed();
           markRendered();
-          if(explicit||info.dataset.error==='refresh'){info.textContent='';delete info.dataset.error;}
+          if((catchUp&&explicit)||info.dataset.error==='refresh'){info.textContent='';delete info.dataset.error;}
           return;
         }
-        let data = await api(path + '?' + query.toString());
+        const data = await api(path + '?' + query.toString());
         if (marker !== state.epoch) return;
-        if(fromStart) {
-          const limit=state.items.length+60;
-          const loaded=[...data.messages];
-          while(data.hasMore && loaded.length<limit) {
-            query.set('after',data.nextCursor);
-            data=await api(path+'?'+query.toString());
-            if(marker!==state.epoch) return;
-            loaded.push(...data.messages);
-          }
-          const changed=state.hasMore!==Boolean(data.hasMore)||JSON.stringify(loaded)!==JSON.stringify(state.items);
-          state.items=loaded;
-          state.cursor=data.nextCursor;
-          state.hasMore=Boolean(data.hasMore);
-          if(changed) paintFeed();
-          markRendered();
-          if(info.dataset.error==='refresh') {info.textContent='';delete info.dataset.error;}
-          return;
-        }
         const first = state.cursor == null;
         const changed = first || data.messages.length > 0 || state.hasMore !== Boolean(data.hasMore);
         state.items = mergeMessages(state.items, data.messages);

@@ -16,7 +16,7 @@ test('frontend protocol mock returns the shared session, rooms and populated pag
   assert.deepEqual(await api('/api/rooms/general/members'),fixtures.RoomMembers);
   assert.deepEqual(await api('/api/rooms/general/read',{method:'POST'}),fixtures.ReadReceipt);
   const page=await collectRoomPages(cursor=>api(path+'?limit=20'+(cursor?'&after='+cursor:'')),null,[],()=>true);
-  assert.deepEqual(page,{messages:fixtures.MessagePage.messages,nextCursor:fixtures.MessagePage.nextCursor});
+  assert.deepEqual(page,{messages:fixtures.MessagePage.messages,nextCursor:fixtures.MessagePage.nextCursor,hasMore:false});
 });
 
 test('frontend protocol mock separates an empty page from a service error and session expiration',async()=>{

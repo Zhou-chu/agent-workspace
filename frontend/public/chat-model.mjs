@@ -35,15 +35,18 @@ export function chooseRoom(rooms, preferred) {
   return rooms.find(room => room.id === preferred)?.id ?? rooms[0]?.id ?? null;
 }
 
-export async function collectRoomPages(loadPage, cursor, previous, stillActive) {
+export async function collectRoomPages(loadPage, cursor, previous, stillActive, {maxMessages=Infinity}={}) {
   const messages = new Map(previous.map(message => [message.id, message]));
   const seen = new Set([cursor]);
+  let loaded = 0;
   while (stillActive()) {
     const page = await loadPage(cursor);
     if (!stillActive()) return null;
     for (const message of page.messages) messages.set(message.id, message);
-    if (!page.hasMore) return {messages:[...messages.values()],nextCursor:page.nextCursor ?? cursor};
-    if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error('会话分页未能继续，请重试。');
+    if (!page.hasMore) return {messages:[...messages.values()],nextCursor:page.nextCursor ?? cursor,hasMore:false};
+    if (!page.messages.length || !page.nextCursor || seen.has(page.nextCursor)) throw new Error('会话分页未能继续，请重试。');
+    loaded += page.messages.length;
+    if (loaded >= maxMessages) return {messages:[...messages.values()],nextCursor:page.nextCursor,hasMore:true};
     cursor = page.nextCursor;
     seen.add(cursor);
   }
