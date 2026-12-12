@@ -2,7 +2,7 @@ import { beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, 
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
-import { createApiClient, imSocketUrl, readRealtimeEvent } from './api-client.mjs';
+import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
 
@@ -52,28 +52,13 @@ function field(label, input) { return el('label', {}, label, input); }
 function requestId() {
   return globalThis.crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
 }
-let imSocket;
-let imRetry;
-let failures=0;
-function stopRealtime() {
-  clearTimeout(imRetry);
-  const socket=imSocket;
-  imSocket=undefined;
-  failures=0;
-  socket?.close();
-}
-function startRealtime() {
-  if(!state.session?.imRealtime||imSocket||typeof WebSocket!=='function') return;
-  const socket=imSocket=new WebSocket(imSocketUrl(document.URL));
-  socket.addEventListener('open',()=>{
-    if(socket!==imSocket) return;
-    failures=0;
+const realtime=createImConnection({
+  location:document.URL,
+  connect:url=>new WebSocket(url),
+  onOpen() {
     if(state.page==='chat') state.reconcile?.();
-  });
-  socket.addEventListener('message',({data})=>{
-    if(socket!==imSocket) return;
-    const event=readRealtimeEvent(data);
-    if(!event) return;
+  },
+  onEvent(event) {
     if(event.type==='group-membership.changed') {
       if(state.discardManagedRoom) state.discardManagedRoom(event.roomId);
       else discardCachedGroup(event.roomId);
@@ -89,12 +74,10 @@ function startRealtime() {
       state.refreshGroupInvites?.();
       state.refreshManagedGroup?.();
     }
-  });
-  socket.addEventListener('close',()=>{
-    if(socket!==imSocket) return;
-    imSocket=undefined;
-    if(state.session?.imRealtime) imRetry=setTimeout(startRealtime,Math.min(3000,200*2**failures++));
-  });
+  },
+});
+function startRealtime() {
+  if(state.session?.imRealtime&&typeof WebSocket==='function') realtime.start();
 }
 function purgeRoomView(id) {
   const path='/api/rooms/'+encodeURIComponent(id)+'/';
@@ -114,7 +97,7 @@ function discardCachedGroup(id) {
   if(storage.get('workspace.room')===id) storage.set('workspace.room','');
 }
 function mountLogin(text = '') {
-  stopRealtime();
+  realtime.stop();
   state.epoch += 1;
   state.stopRecording?.();
   state.stopRecording=undefined;

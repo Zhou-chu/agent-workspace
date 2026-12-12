@@ -66,3 +66,52 @@ test('realtime accepts five published notifications and ignores other frames wit
   assert.equal(imSocketUrl('https://example.test/workspace/chat').href,'wss://example.test/ws');
   assert.equal(imSocketUrl('http://127.0.0.1:1234/').href,'ws://127.0.0.1:1234/ws');
 });
+
+test('realtime retries with backoff, reconciles once after open, and ignores stale events',async()=>{
+  const {createImConnection}=await import('../public/api-client.mjs');
+  const sockets=[], timers=new Map(), events=[];
+  let sequence=0;
+  const connection=createImConnection({
+    location:'https://example.test/chat',
+    connect(url) {
+      assert.equal(url.href,'wss://example.test/ws');
+      const socket=new EventTarget();
+      socket.close=()=>socket.dispatchEvent(new Event('close'));
+      sockets.push(socket);
+      return socket;
+    },
+    schedule(run,delay){timers.set(++sequence,{run,delay});return sequence;},
+    cancel(id){timers.delete(id);},
+    onOpen(){events.push('open');},
+    onEvent(event){events.push(event);},
+  });
+  const retry=delay=>{
+    assert.equal(timers.size,1);
+    const [id,timer]=[...timers][0]; assert.equal(timer.delay,delay);
+    timers.delete(id); timer.run();
+  };
+  const message=(socket,type)=>socket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type})}));
+  connection.start();
+  connection.start();
+  assert.equal(sockets.length,1);
+  sockets[0].close(); retry(200);
+  sockets[1].close(); retry(400);
+  sockets[0].dispatchEvent(new Event('open'));
+  message(sockets[0],'contacts.changed');
+  assert.deepEqual(events,[]);
+  sockets[2].dispatchEvent(new Event('open'));
+  sockets[2].dispatchEvent(new Event('open'));
+  message(sockets[2],'unknown');
+  message(sockets[2],'contacts.changed');
+  assert.deepEqual(events,['open',{type:'contacts.changed'}]);
+  sockets[2].close();
+  assert.equal([...timers.values()][0].delay,200);
+  const stale=[...timers.values()][0].run;
+  connection.stop(); stale();
+  assert.equal(timers.size,0);
+  assert.equal(sockets.length,3);
+  connection.start();
+  assert.equal(sockets.length,4);
+  connection.stop();
+  assert.equal(timers.size,0);
+});

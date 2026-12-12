@@ -16,6 +16,60 @@ export function readRealtimeEvent(data) {
   return null;
 }
 
+// Keep socket lifetime separate from DOM/view state. A retired connection cannot
+// refresh a later session or reconnect after logout.
+export function createImConnection({location,connect,onOpen,onEvent,schedule=setTimeout,cancel=clearTimeout}) {
+  let socket;
+  let pending;
+  let running=false;
+  let failures=0;
+
+  function open() {
+    const current=socket=connect(imSocketUrl(location));
+    let opened=false;
+    current.addEventListener('open',()=>{
+      if(socket!==current||opened) return;
+      opened=true;
+      failures=0;
+      onOpen();
+    });
+    current.addEventListener('message',({data})=>{
+      if(socket!==current||!opened) return;
+      const event=readRealtimeEvent(data);
+      if(event) onEvent(event);
+    });
+    current.addEventListener('close',()=>{
+      if(socket!==current) return;
+      socket=undefined;
+      if(!running) return;
+      const retry={};
+      pending=retry;
+      retry.id=schedule(()=>{
+        if(pending!==retry||!running) return;
+        pending=undefined;
+        open();
+      },Math.min(3000,200*2**failures++));
+    });
+  }
+
+  return {
+    start() {
+      if(running) return;
+      running=true;
+      open();
+    },
+    stop() {
+      running=false;
+      if(pending) cancel(pending.id);
+      pending=undefined;
+      const current=socket;
+      socket=undefined;
+      failures=0;
+      current?.close();
+    },
+  };
+}
+
 export function createApiClient({fetchImpl=globalThis.fetch}={}) {
   async function api(path, options={}) {
     const response=await fetchImpl(path,{
