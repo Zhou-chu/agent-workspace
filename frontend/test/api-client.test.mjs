@@ -126,3 +126,28 @@ test('realtime retries with backoff, reconciles once after open, and ignores sta
   connection.stop();
   assert.equal(timers.size,0);
 });
+
+test('a failed WebSocket constructor retries without wedging the current session', async () => {
+  const {createImConnection}=await import('../public/api-client.mjs');
+  let attempts=0, retry=null, opens=0;
+  const socket=new EventTarget();
+  socket.close=()=>socket.dispatchEvent(new Event('close'));
+  const connection=createImConnection({
+    location:'https://example.test/chat',
+    connect() {
+      if (++attempts===1) throw new DOMException('Temporarily unavailable', 'NetworkError');
+      return socket;
+    },
+    schedule(run,delay) { retry={run,delay}; return 1; },
+    cancel(){ retry=null; },
+    onOpen(){ opens++; },
+    onEvent:assert.fail,
+  });
+  assert.doesNotThrow(()=>connection.start());
+  assert.equal(retry.delay,200);
+  retry.run();
+  socket.dispatchEvent(new Event('open'));
+  assert.equal(attempts,2);
+  assert.equal(opens,1);
+  connection.stop();
+});

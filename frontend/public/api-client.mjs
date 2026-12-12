@@ -24,8 +24,26 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
   let running=false;
   let failures=0;
 
+  function scheduleRetry() {
+    if(!running) return;
+    const retry={};
+    pending=retry;
+    retry.id=schedule(()=>{
+      if(pending!==retry||!running) return;
+      pending=undefined;
+      open();
+    },Math.min(3000,200*2**failures++));
+  }
+
   function open() {
-    const current=socket=connect(imSocketUrl(location));
+    const url=imSocketUrl(location);
+    let current;
+    try {
+      current=socket=connect(url);
+    } catch {
+      scheduleRetry();
+      return;
+    }
     let opened=false;
     current.addEventListener('open',()=>{
       if(socket!==current||opened) return;
@@ -41,14 +59,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     current.addEventListener('close',()=>{
       if(socket!==current) return;
       socket=undefined;
-      if(!running) return;
-      const retry={};
-      pending=retry;
-      retry.id=schedule(()=>{
-        if(pending!==retry||!running) return;
-        pending=undefined;
-        open();
-      },Math.min(3000,200*2**failures++));
+      scheduleRetry();
     });
   }
 
