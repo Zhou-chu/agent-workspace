@@ -8,7 +8,7 @@ const invite={id:'invite-1',roomId:'group-1',inviterId:'alice',userId:'bob'};
 const notice={id:'announcement-1',text:'Meeting at 10'};
 
 function dispatch(method,path,{input,answer={},push=true}={}){
-  const calls=[];
+  const request={headers:{}},response={},calls=[];
   const groups=Object.fromEntries(Object.entries(answer).map(([name,value])=>[name,(...args)=>{
     calls.push([name,...args]);
     return value;
@@ -21,9 +21,9 @@ function dispatch(method,path,{input,answer={},push=true}={}){
     }:{}),
   };
   const result=handleGroupRequest({
-    req:{headers:{}},res:{},method,path,actor,groups,realtime,
-    body:async()=>{calls.push(['body']);return input;},
-    json:(_response,status,value)=>({status,value}),
+    req:request,res:response,method,path,actor,groups,realtime,
+    body:async actual=>{assert.equal(actual,request);calls.push(['body']);return input;},
+    json:(actual,status,value)=>{assert.equal(actual,response);return {status,value};},
     reject:(status,message)=>{throw Object.assign(new Error(message),{status});},
   });
   return {result,calls};
@@ -98,5 +98,16 @@ test('removing a member notifies membership, while changing a role refreshes onl
     const h=dispatch('PATCH',room+'/members/bob',{input:{action},answer:{member:{userId:'bob',withdrawn:[]}}});
     assert.deepEqual(await h.result,{status:200,value:{roomId:'group-1',userId:'bob'}});
     assert.deepEqual(h.calls,[['body'],['member',actor,'group-1','bob',action],...(action==='remove'?[['membership','bob','group-1']]:[]),['room','group-1']]);
+  }
+});
+
+test('unsupported methods never consume a body or issue a group notification',async()=>{
+  for(const [method,path] of [
+    ['GET',base], ['GET',room+'/leave'], ['PUT',room+'/announcements'],
+    ['GET',room+'/members/bob'], ['PUT',room+'/invites/invite-1'],
+  ]){
+    const h=dispatch(method,path);
+    await assert.rejects(h.result,{status:404,message:'Group route not found'});
+    assert.deepEqual(h.calls,[]);
   }
 });
