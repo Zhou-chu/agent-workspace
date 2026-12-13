@@ -211,3 +211,21 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
     },
   };
 }
+
+// Bind a visible attempt to its original file and id even if the receipt is lost.
+export function createAttachmentSender({current,nextRequestId,upload,onPending,onConfirmed,refresh,onExpired,onUnconfirmed}) {
+  return async function send(file,kind,id) {
+    if (!file || !current()) return;
+    const attemptId=id ?? nextRequestId();
+    onPending();
+    try {
+      await upload(file,kind,attemptId);
+      if (current()) onConfirmed();
+      await refresh();
+    } catch (error) {
+      if (!current()) return;
+      if (error.status===401) return onExpired();
+      onUnconfirmed(error,()=>send(file,kind,attemptId));
+    }
+  };
+}

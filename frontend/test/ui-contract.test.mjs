@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -361,4 +361,57 @@ test('a bounded refresh rejects an empty intermediate page rather than issuing r
 test('a bounded refresh rejects a repeated cursor even if the page meets the budget', async () => {
   await assert.rejects(collectRoomPages(async ()=>({messages:[{id:'one'}],nextCursor:'7',hasMore:true}),
     '7',[],()=>true,{maxMessages:1}),/分页/);
+});
+
+function attachmentFixture(upload) {
+  const events=[];
+  let active=true, sequence=0, retry;
+  const send=createAttachmentSender({
+    current:()=>active, nextRequestId:()=>String(++sequence), upload,
+    onPending:()=>events.push('pending'), onConfirmed:()=>events.push('confirmed'),
+    refresh:()=>events.push('refresh'), onExpired:()=>events.push('login'),
+    onUnconfirmed:(_error,again)=>{events.push('unconfirmed');retry=again;},
+  });
+  return {send,events,leave(){active=false;},retry:()=>retry()};
+}
+test('retry reuses the same attachment bytes, kind and request identity', async()=>{
+  const calls=[], file={name:'notes.txt'};
+  const h=attachmentFixture(async(...args)=>{calls.push(args);if(calls.length===1) throw Error('receipt not confirmed');});
+  await h.send(file,'file');
+  assert.deepEqual(h.events,['pending','unconfirmed']);
+  await h.retry();
+  assert.deepEqual(calls,[[file,'file','1'],[file,'file','1']]);
+  assert.deepEqual(h.events,['pending','unconfirmed','pending','confirmed','refresh']);
+  await h.send(file,'file');
+  assert.deepEqual(calls.at(-1),[file,'file','2']);
+});
+test('expired attachment authentication offers login rather than a retry', async()=>{
+  const h=attachmentFixture(async()=>{throw Object.assign(Error('Expired'),{status:401});});
+  await h.send({name:'notes.txt'},'file');
+  assert.deepEqual(h.events,['pending','login']);
+});
+test('a file picker cancellation and a stale room never start a new upload', async()=>{
+  const h=attachmentFixture(async()=>assert.fail('unexpected upload'));
+  await h.send(undefined,'image');
+  h.leave();
+  await h.send({name:'figure.png'},'image');
+  assert.deepEqual(h.events,[]);
+});
+test('late upload resolution does not change the current conversation status', async()=>{
+  let done;
+  const h=attachmentFixture(()=>new Promise(resolve=>{done=resolve;}));
+  const uploading=h.send({name:'voice.webm'},'voice');
+  h.leave();
+  done();
+  await uploading;
+  assert.deepEqual(h.events,['pending','refresh']);
+});
+test('late upload rejection does not open login or a retry in the next room', async()=>{
+  let fail;
+  const h=attachmentFixture(()=>new Promise((_resolve,reject)=>{fail=reject;}));
+  const uploading=h.send({name:'voice.webm'},'voice');
+  h.leave();
+  fail(Object.assign(Error('Expired'),{status:401}));
+  await uploading;
+  assert.deepEqual(h.events,['pending']);
 });

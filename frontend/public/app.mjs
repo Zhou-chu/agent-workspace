@@ -1,4 +1,4 @@
-import { beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -684,22 +684,18 @@ async function chatPage(target, epoch) {
     }
     const mediaStatus=notice('status');
     let recording;
-    async function sendMedia(file,kind,attachmentId=requestId()) {
-      const current=()=>marker===state.epoch;
-      if(!file || !current()) return;
-      mediaStatus.textContent='正在发送…';
-      try {
-        await uploadAttachment(roomPath+'/attachments',file,kind,attachmentId);
-        if(current()) mediaStatus.textContent='';
-        await refresh(true,true);
-      } catch(error) {
-        if(!current()) return;
-        if(error.status===401) return mountLogin('登录已失效，请重新登录。');
-        mediaStatus.replaceChildren(
-          el('span',{},'未确认附件发送：'+error.message),
-          button('重试附件',()=>sendMedia(file,kind,attachmentId),{class:'subtle'}));
-      }
-    }
+    const sendMedia=createAttachmentSender({
+      current:()=>marker===state.epoch,
+      nextRequestId:requestId,
+      upload:(file,kind,id)=>uploadAttachment(roomPath+'/attachments',file,kind,id),
+      onPending:()=>{mediaStatus.textContent='正在发送…';},
+      onConfirmed:()=>{mediaStatus.textContent='';},
+      refresh:()=>refresh(true,true),
+      onExpired:()=>mountLogin('登录已失效，请重新登录。'),
+      onUnconfirmed:(error,again)=>mediaStatus.replaceChildren(
+        el('span',{},'未确认附件发送：'+error.message),
+        button('重试附件',again,{class:'subtle'})),
+    });
     function mediaPicker(label,kind,accept) {
       const pick=el('input',{type:'file','aria-label':label,accept,
         onchange:event=>{

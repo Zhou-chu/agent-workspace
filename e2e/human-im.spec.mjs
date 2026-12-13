@@ -529,3 +529,41 @@ test('an expired attachment session returns to login without submitting the file
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('retry after a lost attachment receipt keeps one downloadable message', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const ids=[], upstreamStatuses=[];
+    await page.route('**/attachments',async route=>{
+      if(route.request().method()!=='POST') return route.continue();
+      ids.push(route.request().headers()['x-agentchat-request-id']);
+      const response=await route.fetch();
+      upstreamStatuses.push(response.status());
+      if(ids.length===1) {
+        await response.dispose();
+        await route.abort('failed');
+      } else await route.fulfill({response});
+    });
+    const bytes=Buffer.from('synthetic study notes for attachment retry');
+    await page.getByLabel('发送文件',{exact:true}).setInputFiles({name:'复习笔记.txt',mimeType:'text/plain',buffer:bytes});
+    const retry=page.getByRole('button',{name:'重试附件',exact:true});
+    await expect(retry).toBeVisible();
+    await retry.click();
+    const link=page.getByRole('link',{name:'下载 复习笔记.txt',exact:true});
+    await expect(retry).toHaveCount(0);
+    await expect(link).toHaveCount(1);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(upstreamStatuses).toEqual([201,201]);
+    const response=await page.request.get(new URL(await link.getAttribute('href'),origin).href);
+    expect(response.ok()).toBe(true);
+    expect(await response.body()).toEqual(bytes);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
