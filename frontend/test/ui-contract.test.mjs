@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -414,4 +414,62 @@ test('late upload rejection does not open login or a retry in the next room', as
   fail(Object.assign(Error('Expired'),{status:401}));
   await uploading;
   assert.deepEqual(h.events,['pending']);
+});
+
+test('room refresh serializes requests and ignores intermediate room lists when another refresh is queued', async () => {
+  const resolvers=[], applied=[];
+  const refresh=createRoomRefresher({
+    active:()=>true,
+    load:()=>new Promise(resolve=>resolvers.push(resolve)),
+    apply:rooms=>applied.push(rooms),
+    onExpired:()=>assert.fail('unexpected expiry'),
+  });
+  const first=refresh();
+  await Promise.all([refresh(),refresh()]);
+  assert.equal(resolvers.length,1);
+  resolvers[0]([{id:'stale'}]);
+  await first;
+  assert.deepEqual(applied,[]);
+  assert.equal(resolvers.length,2);
+  resolvers[1]([{id:'latest'}]);
+  await Promise.resolve();
+  assert.deepEqual(applied,[[{id:'latest'}]]);
+});
+
+test('room refresh ignores late responses after navigation and does not fetch in an inactive view', async () => {
+  let active=true, finish, loads=0;
+  const refresh=createRoomRefresher({
+    active:()=>active,
+    load:()=>{loads++;return new Promise(resolve=>{finish=resolve;});},
+    apply:()=>assert.fail('inactive view applied room data'),
+    onExpired:()=>assert.fail('unexpected expiry'),
+  });
+  const first=refresh();
+  await refresh();
+  active=false;
+  finish([{id:'former-room'}]);
+  await first;
+  await refresh();
+  assert.equal(loads,1);
+});
+
+test('room refresh keeps transient errors separate from expired sessions and can recover', async () => {
+  let active=true, status=503, expired=0, applied=0;
+  const refresh=createRoomRefresher({
+    active:()=>active,
+    load:async()=>{if(status) throw Object.assign(new Error('test error'),{status}); return [];},
+    apply:()=>{applied++;},
+    onExpired:()=>{expired++;},
+  });
+  await refresh();
+  assert.equal(expired,0);
+  status=401;
+  await refresh();
+  assert.equal(expired,1);
+  status=0;
+  await refresh();
+  assert.equal(applied,1);
+  const late=createRoomRefresher({active:()=>active,load:async()=>{active=false;throw {status:401};},apply:()=>assert.fail(),onExpired:()=>{expired++;}});
+  await late();
+  assert.equal(expired,1);
 });

@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -352,14 +352,10 @@ async function chatPage(target, epoch) {
     if(focused) [...roomRows.querySelectorAll('button')].find(control=>control.dataset.room===focused)?.focus({preventScroll:true});
     if (!state.rooms.length) roomRows.append(el('p', { class: 'empty' }, modern?'暂无会话。':'此账户没有可访问的群聊。'));
   }
-  let loadingRooms=false, roomRefreshQueued=false;
-  async function refreshRooms() {
-    if(!activeChat()||!modern) return;
-    if(loadingRooms){roomRefreshQueued=true;return;}
-    loadingRooms=true;
-    try {
-      const {rooms:next}=await api('/api/rooms');
-      if(!activeChat()||roomRefreshQueued) return;
+  const refreshRooms=createRoomRefresher({
+    active:()=>activeChat()&&modern,
+    load:async()=>(await api('/api/rooms')).rooms,
+    apply:next=>{
       if(JSON.stringify(next)===JSON.stringify(state.rooms)) return;
       const nextIds=new Set(next.map(room=>room.id));
       for(const room of state.rooms) if(room.managed===true&&!nextIds.has(room.id)) purgeRoomView(room.id);
@@ -369,13 +365,9 @@ async function chatPage(target, epoch) {
         state.thread=null;
         openRoom();
       } else paintRooms();
-    } catch(error) {
-      if(activeChat()&&error.status===401) mountLogin('登录已失效，请重新登录。');
-    } finally {
-      loadingRooms=false;
-      if(roomRefreshQueued){roomRefreshQueued=false;void refreshRooms();}
-    }
-  }
+    },
+    onExpired:()=>mountLogin('登录已失效，请重新登录。'),
+  });
   function discardManagedRoom(id) {
     purgeRoomView(id);
     if(state.rooms.some(room=>room.id===id)) {

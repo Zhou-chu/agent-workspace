@@ -229,3 +229,21 @@ export function createAttachmentSender({current,nextRequestId,upload,onPending,o
     }
   };
 }
+
+export function createRoomRefresher({active,load,apply,onExpired}) {
+  let loading=false, queued=false;
+  return async function refresh() {
+    if(!active()) return;
+    if(loading){queued=true;return;}
+    loading=true;
+    try {
+      const rooms=await load();
+      if(active()&&!queued) apply(rooms);
+    } catch(error) {
+      if(active()&&error.status===401) onExpired();
+    } finally {
+      loading=false;
+      if(queued){queued=false;void refresh();}
+    }
+  };
+}
