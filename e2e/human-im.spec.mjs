@@ -552,7 +552,14 @@ test('retry after a lost attachment receipt keeps one downloadable message', asy
     await page.getByLabel('发送文件',{exact:true}).setInputFiles({name:'复习笔记.txt',mimeType:'text/plain',buffer:bytes});
     const retry=page.getByRole('button',{name:'重试附件',exact:true});
     await expect(retry).toBeVisible();
-    await retry.click();
+    // The first write can already be visible via WebSocket; wait for the retry HTTP receipt itself.
+    const [receipt]=await Promise.all([
+      page.waitForResponse(response=>response.url().endsWith('/attachments')&&response.request().method()==='POST'),
+      retry.click(),
+    ]);
+    expect(receipt.status()).toBe(201);
+    await receipt.finished();
+    await page.unrouteAll({behavior:'wait'});
     const link=page.getByRole('link',{name:'下载 复习笔记.txt',exact:true});
     await expect(retry).toHaveCount(0);
     await expect(link).toHaveCount(1);
