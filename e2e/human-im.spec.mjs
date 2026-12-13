@@ -455,8 +455,27 @@ test('three humans review group invitations, transfer authority and remove acces
     await phase('regular member submits reviewed invitation',async ()=>{
       await openMembers(bob);
       await expect(person(bob,'Bob').getByText('成员',{exact:true})).toBeVisible();
-      await button(bob,'邀请好友').click();
-      await bob.getByLabel('选择好友',{exact:true}).selectOption({label:'Carol'});
+      let finishContacts;
+      let startedContacts;
+      const releaseContacts=new Promise(resolve=>{finishContacts=resolve;});
+      const contactsStarted=new Promise(resolve=>{startedContacts=resolve;});
+      await bob.route('**/api/contacts',async route=>{
+        startedContacts();
+        await releaseContacts;
+        await route.continue();
+      },{times:1});
+      try {
+        await button(bob,'邀请好友').click();
+        await contactsStarted;
+        await expect(bob.getByText('正在载入好友…',{exact:true})).toBeVisible();
+        await button(bob,'成员').click();
+        await expect(members(bob)).toBeHidden();
+        const received=bob.waitForResponse(response=>new URL(response.url()).pathname==='/api/contacts');
+        finishContacts();
+        expect((await received).ok()).toBe(true);
+        await openMembers(bob);
+        await bob.getByLabel('选择好友',{exact:true}).selectOption({label:'Carol'});
+      } finally { finishContacts(); }
       await button(bob,'发送邀请').click();
       await button(carol,'群聊邀请').click();
       await expect(button(carol,'接受群聊邀请')).toHaveCount(0);

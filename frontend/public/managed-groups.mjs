@@ -237,13 +237,14 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     contactError='';
     friends=undefined;
     paint();
-    const current=()=>request===contactLoad&&opened()&&invitationOpen;
+    // Hiding the panel does not cancel its invitation draft or lookup.
+    const current=()=>request===contactLoad&&active()&&invitationOpen;
     try {
       const result=await api('/api/contacts');
       if(!current()) return;
       friends=result.friends;
       paint();
-      panel.querySelector('select')?.focus();
+      if(opened()) panel.querySelector('select')?.focus();
     } catch(error) {
       if(!current()) return;
       contactError=error instanceof Error?error.message||'请重试':'请重试';
@@ -328,5 +329,9 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       if(queued){queued=false;void refresh();}
     }
   }
-  return {panel,refresh};
+  function open() {
+    paint();
+    return refresh();
+  }
+  return {panel,open,refresh};
 }
