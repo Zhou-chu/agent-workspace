@@ -14,7 +14,12 @@ export function protocolEntries(api,schema){
   return ordered(entries);
 }
 function compareVersions(left,right){
-  const parts=value=>/^\d+\.\d+\.\d+$/.test(value)?value.split('.').map(Number):null;
+  const parts=value=>{
+    if(typeof value!=='string')return null;
+    const components=value.split('.');
+    if(components.length!==3||components.some(part=>!part||/\D/.test(part)||(part.length>1&&part.startsWith('0'))))return null;
+    return components.map(Number);
+  };
   const l=parts(left),r=parts(right);
   if(!l||!r||[...l,...r].some(v=>!Number.isSafeInteger(v)))return null;
   for(let i=0;i<3;i++)if(l[i]!==r[i])return Math.sign(l[i]-r[i]);
@@ -27,7 +32,7 @@ export function checkCompatibility(baseline,api,schema){
     else if(current[entry]!==previous)violations.push({entry,reason:'changed'});
   }
   const added=Object.keys(current).filter(key=>!Object.hasOwn(baseline.entries,key));
-  const order=compareVersions(api.info.version,baseline.version);
+  const order=compareVersions(api.info?.version,baseline.version);
   if(order===null||order<0)violations.push({entry:'api:version',reason:'invalid or regressed version'});
   else if(added.length&&order===0)violations.push({entry:'api:version',reason:'additive change requires version increment'});
   return {violations,added};

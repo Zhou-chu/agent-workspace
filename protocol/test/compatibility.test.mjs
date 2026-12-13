@@ -34,3 +34,23 @@ test('reordered object keys keep the same contract',()=>{
 test('version may not regress or become malformed',()=>{
   const a=api();for(const version of ['0.3.9','invalid']){a.info.version=version;assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[{entry:'api:version',reason:'invalid or regressed version'}]);}
 });
+
+test('rejects noncanonical or missing protocol versions instead of accepting an ambiguous bump',()=>{
+  const invalid={entry:'api:version',reason:'invalid or regressed version'};
+  for(const version of ['00.11.0','0.011.0','0.11.00','0.11.0\n','0.11.9007199254740992',null,undefined]){
+    const a=api();
+    a.info.version=version;
+    assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[invalid],JSON.stringify(version));
+  }
+  const a=api();
+  delete a.info;
+  assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[invalid]);
+});
+
+test('route-level parameters cannot drift beneath unchanged operations',()=>{
+  const a=api();
+  a.paths['/api/rooms/{roomId}/messages'].parameters=[];
+  assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[
+    {entry:'path:/api/rooms/{roomId}/messages',reason:'changed'},
+  ]);
+});
