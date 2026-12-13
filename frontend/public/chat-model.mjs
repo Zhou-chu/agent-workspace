@@ -260,3 +260,29 @@ export function createRoomRefresher({active,load,apply,onExpired}) {
     }
   };
 }
+
+/** Realtime hints update only their corresponding views. Invalidation also
+ * applies outside chat so removed conversations do not retain local state. */
+export function createChatEventHandler(state, discardCachedGroup) {
+  return function onEvent(event) {
+    if (event.type === 'group-membership.changed') {
+      if (state.discardManagedRoom) state.discardManagedRoom(event.roomId);
+      else discardCachedGroup(event.roomId);
+      return;
+    }
+    if (state.page !== 'chat') return;
+    if (event.type === 'room.changed') {
+      state.refreshRooms?.();
+      if (event.roomId === state.roomId) {
+        state.sync?.();
+        state.refreshManagedGroup?.();
+      }
+    }
+    if (event.type === 'read.changed') state.refreshRooms?.();
+    if (event.type === 'contacts.changed') state.refreshContacts?.();
+    if (event.type === 'group-invites.changed') {
+      state.refreshGroupInvites?.();
+      state.refreshManagedGroup?.();
+    }
+  };
+}

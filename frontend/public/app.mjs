@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -58,23 +58,7 @@ const realtime=createImConnection({
   onOpen() {
     if(state.page==='chat') state.reconcile?.();
   },
-  onEvent(event) {
-    if(event.type==='group-membership.changed') {
-      if(state.discardManagedRoom) state.discardManagedRoom(event.roomId);
-      else discardCachedGroup(event.roomId);
-    }
-    if(state.page!=='chat') return;
-    if(event.type==='room.changed') {
-      state.refreshRooms?.();
-      if(event.roomId===state.roomId) {state.sync?.();state.refreshManagedGroup?.();}
-    }
-    if(event.type==='read.changed') state.refreshRooms?.();
-    if(event.type==='contacts.changed') state.refreshContacts?.();
-    if(event.type==='group-invites.changed') {
-      state.refreshGroupInvites?.();
-      state.refreshManagedGroup?.();
-    }
-  },
+  onEvent: createChatEventHandler(state, discardCachedGroup),
 });
 function startRealtime() {
   if(state.session?.imRealtime&&typeof WebSocket==='function') realtime.start();

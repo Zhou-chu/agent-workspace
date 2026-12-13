@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -500,4 +500,28 @@ test('catch-up rejects malformed cursors before requesting another history page'
     await assert.rejects(collectRoomPages(async()=>({messages:[],nextCursor,hasMore:false}),
       '1',[],()=>true),/分页/);
   }
+});
+
+test('realtime routes changes only to the affected chat views', () => {
+  const calls = [];
+  const state = {page:'chat', roomId:'active'};
+  for (const name of ['refreshRooms','sync','refreshManagedGroup','refreshContacts','refreshGroupInvites','discardManagedRoom']) {
+    state[name] = (...args) => calls.push([name, ...args]);
+  }
+  const receive = createChatEventHandler(state, id => calls.push(['discardCachedGroup', id]));
+  const check = (event, expected) => {
+    receive(event);
+    assert.deepEqual(calls.splice(0), expected);
+  };
+  check({type:'room.changed', roomId:'other'}, [['refreshRooms']]);
+  check({type:'room.changed', roomId:'active'}, [['refreshRooms'],['sync'],['refreshManagedGroup']]);
+  check({type:'read.changed', roomId:'active'}, [['refreshRooms']]);
+  check({type:'contacts.changed'}, [['refreshContacts']]);
+  check({type:'group-invites.changed'}, [['refreshGroupInvites'],['refreshManagedGroup']]);
+  check({type:'group-membership.changed', roomId:'active'}, [['discardManagedRoom','active']]);
+  check({type:'unknown'}, []);
+  state.page='settings';
+  check({type:'room.changed', roomId:'active'}, []);
+  delete state.discardManagedRoom;
+  check({type:'group-membership.changed', roomId:'active'}, [['discardCachedGroup','active']]);
 });
