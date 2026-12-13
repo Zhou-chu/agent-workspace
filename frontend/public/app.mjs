@@ -22,6 +22,7 @@ const storage = {
 const themes = ['system', 'light', 'dark'];
 const feedPositions = new Map();
 const drafts = new Map();
+const pendingRetractions = new Map();
 let theme = storage.get('workspace.theme');
 if (!themes.includes(theme)) theme = 'system';
 document.documentElement.dataset.theme = theme;
@@ -95,6 +96,7 @@ function mountLogin(text = '') {
   state.thread = null;
   feedPositions.clear();
   drafts.clear();
+  pendingRetractions.clear();
   state.mobile = false;
   const info = notice('alert');
   info.textContent = text;
@@ -559,16 +561,25 @@ async function chatPage(target, epoch) {
         state.thread = message; openRoom(); chat.querySelector('h1')?.focus();
       }, { class: 'subtle reply' }, true));
       if(state.session.imRealtime && message.authorId===state.session.user.id) actions.append(button('撤回',async event=>{
-        const control=event.currentTarget;
-        control.disabled=true;
+        if(pendingRetractions.has(message.id)) return;
+        const attempt={};
+        pendingRetractions.set(message.id,attempt);
+        event.currentTarget.disabled=true;
         try { await post(path+'/'+encodeURIComponent(message.id)+'/retract',{}); await refresh(true,true); }
         catch(error) {
           if(marker!==state.epoch) return;
           if(error.status===401) mountLogin('登录已失效，请重新登录。');
           else info.textContent='未能撤回消息：'+error.message;
         }
-        finally { control.disabled=false; }
-      },{class:'subtle'}));
+        finally {
+          if(pendingRetractions.get(message.id)===attempt) {
+            pendingRetractions.delete(message.id);
+            // Live updates can replace the original button during the request.
+            const button=[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id);
+            if(button) button.disabled=false;
+          }
+        }
+      },{class:'subtle','aria-label':'撤回','data-retract':message.id,...(pendingRetractions.has(message.id)?{disabled:''}:{})}));
       content.append(actions);
       return el('li', { class: 'message', 'data-message': message.id }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, avatar), content);
     }

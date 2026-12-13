@@ -226,7 +226,23 @@ test('two human accounts exchange, retract, transfer media and reconnect over li
     await send(bob,'Bob 回复了');
     await expect(alice.locator('.message').filter({hasText:'Bob 回复了'}).getByText('Bob',{exact:true})).toBeVisible();
 
-    await alice.locator('.message').filter({hasText:'第一条实时消息'}).getByRole('button',{name:'撤回',exact:true}).click();
+    let releaseRetraction;
+    const pendingRetraction = new Promise(resolve => { releaseRetraction=resolve; });
+    let retractions=0;
+    await alice.route('**/retract',async route=>{
+      retractions++;
+      await pendingRetraction;
+      await route.continue();
+    });
+    const retract=alice.locator('.message').filter({hasText:'第一条实时消息'}).getByRole('button',{name:'撤回',exact:true});
+    try {
+      await retract.click();
+      await expect.poll(()=>retractions).toBe(1);
+      await send(bob,'撤回进行时收到另一条消息');
+      await expect(alice.getByText('撤回进行时收到另一条消息',{exact:true})).toBeVisible();
+      await expect(retract).toBeDisabled();
+      expect(retractions).toBe(1);
+    } finally { releaseRetraction(); }
     await expect(aliceMessage).toHaveCount(0);
     await expect(bob.getByText('消息已撤回',{exact:true})).toBeVisible();
     await bob.reload();
