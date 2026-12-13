@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.10.0",
-    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms and the scoped reminder inbox, and the read-only host inventory. Host mutations and native sessions are not yet specified."
+    "version": "0.11.0",
+    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms and the scoped reminder inbox, and read-only host inventory and status history. Host mutations and native sessions are not yet specified."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -2038,6 +2038,69 @@
           },
           "403": {
             "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hosts/{hostId}/status-checks": {
+      "parameters": [
+        {
+          "name": "hostId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "description": "Owner-only read of the 100 newest recorded status checks for one host. Reading does not enqueue or acknowledge a check. The response never contains claim receipts, credentials, or host profile details.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fixed status history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/HostCheckHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Host not found",
             "content": {
               "application/json": {
                 "schema": {

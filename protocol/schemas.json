@@ -1551,6 +1551,119 @@
         "hosts"
       ],
       "additionalProperties": false
+    },
+    "HostStatusReport": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "enum": [
+            "win32",
+            "darwin",
+            "linux",
+            "freebsd",
+            "openbsd",
+            "android",
+            "aix",
+            "sunos",
+            "other"
+          ]
+        },
+        "connectorVersion": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$"
+        }
+      },
+      "required": [
+        "platform",
+        "connectorVersion"
+      ],
+      "additionalProperties": false
+    },
+    "HostCheckHistoryItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "const": "report_status"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "claimed",
+            "uncertain",
+            "completed",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/HostStatusReport"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "hostId",
+        "action",
+        "status",
+        "createdAt",
+        "result"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "$ref": "#/$defs/HostStatusReport"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "result": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "HostCheckHistory": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/HostCheckHistoryItem"
+          }
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "additionalProperties": false
     }
   }
 }

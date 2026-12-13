@@ -194,3 +194,44 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
   assert.equal(data.hosts[0].lastSeenAt,new Date(clock).toISOString());
   assert.equal(data.hosts[1].lastSeenAt,null);
 });
+
+test('actual status history distinguishes a completed report from a pending one',{timeout:7000},async t=>{
+  let time=Date.parse('2026-12-13T00:00:00.000Z');
+  const store=openWorkspace(':memory:','Owner',{clock:()=>time});
+  const ownerKey=randomBytes(32).toString('hex');
+  const server=createWorkspaceServer({store,ownerToken:ownerKey,webDir:null,imObjects:{},createRealtime:createImRealtime});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(async()=>{server.stopImRealtime();await new Promise(resolve=>server.close(resolve));store.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({token:ownerKey})});
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie').split(';')[0];
+  const {host,token}=store.hosts.register(store.owner,{name:'Synthetic test host'});
+  const principal=store.hosts.authenticate(token);
+  const path='/api/hosts/'+host.id+'/status-checks';
+  const read=(p=path,headers={Cookie:cookie})=>fetch(origin+p,{headers});
+  const decode=async(response,code,schema)=>{
+    assert.equal(response.status,code);
+    const json=await response.json();
+    assert.equal(validate(schema,json).valid,true);
+    return json;
+  };
+  assert.deepEqual(await decode(await read(),200,'HostCheckHistory'),{checks:[]});
+  await decode(await read(path,{}),401,'Error');
+  const agent=store.createAgent(store.owner,{name:'Agent'});
+  await decode(await read(path,{Authorization:'Bearer '+agent.token}),403,'Error');
+  await decode(await read('/api/hosts/missing/status-checks'),404,'Error');
+  store.hosts.heartbeat(principal,{});
+  const first=store.hosts.requestCheck(store.owner,host.id,{clientRequestId:'first'});
+  const claim=store.hosts.claim(principal,{requestId:'claim'});
+  const result={platform:'linux',connectorVersion:'1.2.3'};
+  store.hosts.ack(principal,first.id,{receiptId:claim.receiptId,result});
+  time+=1000;
+  const second=store.hosts.requestCheck(store.owner,host.id,{clientRequestId:'second'});
+  const {checks}=await decode(await read(),200,'HostCheckHistory');
+  assert.deepEqual(checks.map(({id,status,result})=>({id,status,result})),[
+    {id:second.id,status:'pending',result:null},{id:first.id,status:'completed',result},
+  ]);
+  assert.ok(checks.every(check=>check.hostId===host.id&&!Object.hasOwn(check,'receiptId')));
+  assert.deepEqual(await decode(await read(),200,'HostCheckHistory'),{checks});
+});

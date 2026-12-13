@@ -154,3 +154,22 @@ test('host inventory is read-only and never includes credentials',async()=>{
     assert.equal(validate('HostList',{hosts:[{...host,[key]:'internal'}]}).valid,false,key);
   }
 });
+
+test('owner status history includes only the fixed report shape and no claim receipt',async()=>{
+  const {validate}=await import('../index.mjs');
+  const api=await fixture('openapi.json');
+  const examples=await fixture('fixtures.json');
+  const route=api.paths['/api/hosts/{hostId}/status-checks'];
+  assert.deepEqual(Object.keys(route.get.responses).sort(),['200','401','403','404']);
+  assert.equal(route.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/HostCheckHistory');
+  assert.equal(route.post,undefined);
+  const [completed]=examples.HostCheckHistory.checks;
+  assert.equal(validate('HostCheckHistory',{checks:[completed]}).valid,true);
+  for(const status of ['pending','claimed','uncertain','cancelled','expired']) {
+    assert.equal(validate('HostCheckHistory',{checks:[{...completed,status,result:null}]}).valid,true,status);
+  }
+  assert.equal(validate('HostCheckHistory',{checks:[{...completed,result:null}]}).valid,false);
+  assert.equal(validate('HostCheckHistory',{checks:[{...completed,status:'pending'}]}).valid,false);
+  assert.equal(validate('HostCheckHistory',{checks:[{...completed,receiptId:'internal'}]}).valid,false);
+  assert.equal(validate('HostCheckHistory',{checks:[{...completed,result:{...completed.result,profile:'local'}}]}).valid,false);
+});

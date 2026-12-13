@@ -422,5 +422,20 @@
         "lastSeenAt": null
       }
     ]
+  },
+  "HostCheckHistory": {
+    "checks": [
+      {
+        "id": "check-demo",
+        "hostId": "host-demo",
+        "action": "report_status",
+        "status": "completed",
+        "createdAt": "2026-12-13T00:00:00.000Z",
+        "result": {
+          "platform": "linux",
+          "connectorVersion": "1.2.3"
+        }
+      }
+    ]
   }
 }
