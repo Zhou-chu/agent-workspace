@@ -45,6 +45,14 @@ test('invite component displays loading failure, retries and declines without op
   assert.equal(view.toggle.hasAttribute('aria-description'),false);
   view.panel.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   assert.equal(view.panel.hidden,true);
+  rows.push({...rows[0],id:'i2',roomName:'Planning',status:'pending_acceptance'});
+  await view.refresh();
+  assert.equal(view.toggle.getAttribute('aria-description'),'1 个待确认群聊邀请');
+  failure=true;
+  view.toggle.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(view.panel.textContent,/Planning/,'show the invitation already known before reopening');
+  assert.match(view.panel.textContent,/暂时无法加载/,'show the refresh error separately');
 });
 
 test('an announcement receipt never erases text typed for the next announcement',async t=>{

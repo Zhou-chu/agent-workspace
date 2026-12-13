@@ -70,6 +70,7 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
   const toggle=iconButton('群聊邀请','chat',()=>{
     panel.hidden=!panel.hidden;
     toggle.setAttribute('aria-expanded',String(!panel.hidden));
+    if(opened()) paint();
     void refresh();
   },{class:'icon-button group-invite-toggle','aria-controls':panel.id,'aria-expanded':'false'});
   toggle.append(badge);
