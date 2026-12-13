@@ -418,6 +418,27 @@ test('three humans review group invitations, transfer authority and remove acces
 
     });
 
+    await phase('keyboard can remove an explicit mention before sending',async ()=>{
+      expect((await api(alice,'/api/rooms/general/members')).members.map(item=>item.name)).toContain('Bob');
+      const toggle=button(alice,'@ 选择成员');
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded','true');
+      const bobChoice=alice.locator('#mention-picker').getByRole('button',{name:'@Bob',exact:true});
+      await bobChoice.focus();
+      await bobChoice.press('Enter');
+      await expect(bobChoice).toHaveAttribute('aria-pressed','true');
+      const remove=button(alice,'移除对 Bob 的提醒');
+      await expect(remove).toBeVisible();
+      await remove.focus();
+      await remove.press('Enter');
+      await expect(toggle).toBeFocused();
+      await expect(bobChoice).toHaveAttribute('aria-pressed','false');
+      await send(alice,'这条只作为群内普通消息。');
+      const message=bob.locator('.message').filter({hasText:'这条只作为群内普通消息。'});
+      await expect(message).toBeVisible();
+      await expect(message.getByText('@Bob',{exact:true})).toHaveCount(0);
+    });
+
     await phase('create room and accept initial invitation',async ()=>{
       await button(alice,'新建群聊').click();
       await alice.getByLabel('群聊名称',{exact:true}).fill(roomName);
