@@ -552,7 +552,11 @@ async function chatPage(target, epoch) {
         const control=event.currentTarget;
         control.disabled=true;
         try { await post(path+'/'+encodeURIComponent(message.id)+'/retract',{}); await refresh(true,true); }
-        catch(error) { info.textContent='未能撤回消息：'+error.message; }
+        catch(error) {
+          if(marker!==state.epoch) return;
+          if(error.status===401) mountLogin('登录已失效，请重新登录。');
+          else info.textContent='未能撤回消息：'+error.message;
+        }
         finally { control.disabled=false; }
       },{class:'subtle'}));
       content.append(actions);

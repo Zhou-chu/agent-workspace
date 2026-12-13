@@ -574,3 +574,29 @@ test('retry after a lost attachment receipt keeps one downloadable message', asy
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('an expired retraction asks for login and does not repeat the action', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const body='登录过期前保存的合成消息';
+    await send(page,body);
+    let retractions=0;
+    await page.route('**/retract',async route=>{
+      retractions++;
+      await route.fulfill({status:401,json:{error:'Session expired'}});
+    });
+    const original=page.locator('.message').filter({hasText:body});
+    await original.getByRole('button',{name:'撤回',exact:true}).click();
+    await expect(page.getByText('登录已失效，请重新登录。',{exact:true})).toBeVisible({timeout:5000});
+    await page.getByLabel('访问密钥').fill(ownerKey);
+    await page.getByRole('button',{name:'登录',exact:true}).click();
+    await expect(original.locator('.body').getByText(body,{exact:true})).toBeVisible();
+    expect(retractions).toBe(1);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
