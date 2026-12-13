@@ -127,3 +127,12 @@ test('an interrupted ordinary attachment stream leaves no partial object or chat
   assert.deepEqual(calls.map(([step])=>step),['member']);
   assert.equal(blobs.size,0);
 });
+
+test('a voice upload accepts a media type with optional whitespace around its parameters',async()=>{
+  const {service,blobs}=harness();
+  const bytes=Buffer.from('1a45dfa3','hex');
+  const message=await service.send(actor,'general',request('口述.webm','voice','Audio/WebM ; codecs=opus',bytes));
+  assert.equal(message.attachment.mime,'audio/webm');
+  assert.equal(message.attachment.kind,'voice');
+  assert.deepEqual(blobs.get(message.attachment.id),bytes);
+});

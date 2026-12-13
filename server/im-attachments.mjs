@@ -67,7 +67,7 @@ export function attachmentService({store,objects}) {
       const clientRequestId=req.headers['x-agentchat-request-id'];
       if(!['file','image','voice'].includes(kind)||typeof clientRequestId!=='string'||!/^[a-z0-9_-]{1,100}$/i.test(clientRequestId)) reject(400,'Invalid attachment request');
       const bytes=await readBounded(req);
-      const mime=mediaType(kind,req.headers['content-type']?.split(';',1)[0].toLowerCase(),bytes);
+      const mime=mediaType(kind,req.headers['content-type']?.split(';',1)[0].trim().toLowerCase(),bytes);
       const id=randomUUID(), sha256=createHash('sha256').update(bytes).digest('hex');
       store.requireRoomMember(actor,roomId);
       await objects.put(id,bytes);
