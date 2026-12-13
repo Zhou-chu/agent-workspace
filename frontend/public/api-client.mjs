@@ -21,6 +21,7 @@ export function readRealtimeEvent(data) {
 export function createImConnection({location,connect,onOpen,onEvent,schedule=setTimeout,cancel=clearTimeout}) {
   let socket;
   let pending;
+  let handshake;
   let running=false;
   let failures=0;
 
@@ -35,6 +36,11 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     },Math.min(3000,200*2**failures++));
   }
 
+  function clearHandshake() {
+    if(handshake!==undefined) cancel(handshake);
+    handshake=undefined;
+  }
+
   function open() {
     const url=imSocketUrl(location);
     let current;
@@ -45,9 +51,17 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
       return;
     }
     let opened=false;
+    handshake=schedule(()=>{
+      if(socket!==current||opened) return;
+      handshake=undefined;
+      socket=undefined;
+      current.close();
+      scheduleRetry();
+    },10000);
     current.addEventListener('open',()=>{
       if(socket!==current||opened) return;
       opened=true;
+      clearHandshake();
       failures=0;
       onOpen();
     });
@@ -58,6 +72,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     });
     current.addEventListener('close',()=>{
       if(socket!==current) return;
+      clearHandshake();
       socket=undefined;
       scheduleRetry();
     });
@@ -71,6 +86,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     },
     stop() {
       running=false;
+      clearHandshake();
       if(pending) cancel(pending.id);
       pending=undefined;
       const current=socket;

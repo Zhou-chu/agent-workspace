@@ -151,3 +151,49 @@ test('a failed WebSocket constructor retries without wedging the current session
   assert.equal(opens,1);
   connection.stop();
 });
+
+test('a stalled handshake is retired, retried, and cannot deliver events after replacement', async () => {
+  const {createImConnection}=await import('../public/api-client.mjs');
+  const sockets=[], timers=new Map(), events=[];
+  let sequence=0;
+  const connection=createImConnection({
+    location:'https://example.test/chat',
+    connect() {
+      const socket=new EventTarget();
+      socket.closed=0;
+      socket.close=()=>{socket.closed++;socket.dispatchEvent(new Event('close'));};
+      sockets.push(socket);
+      return socket;
+    },
+    schedule(run,delay){timers.set(++sequence,{run,delay});return sequence;},
+    cancel(id){timers.delete(id);},
+    onOpen(){events.push('open');},
+    onEvent(event){events.push(event);},
+  });
+  const next=delay=>{
+    assert.equal(timers.size,1);
+    const [id,timer]=[...timers][0];
+    assert.equal(timer.delay,delay);
+    timers.delete(id);
+    timer.run();
+    return timer.run;
+  };
+  connection.start();
+  const expired=next(10000);
+  assert.equal(sockets[0].closed,1);
+  next(200);
+  sockets[0].dispatchEvent(new Event('open'));
+  assert.deepEqual(events,[]);
+  const now=[...timers.values()][0].run;
+  sockets[1].dispatchEvent(new Event('open'));
+  expired(); now();
+  assert.equal(sockets[1].closed,0);
+  assert.equal(timers.size,0);
+  assert.deepEqual(events,['open']);
+  sockets[1].close(); next(200);
+  const stopped=[...timers.values()][0].run;
+  connection.stop(); stopped();
+  assert.equal(sockets.length,3);
+  assert.equal(sockets[2].closed,1);
+  assert.equal(timers.size,0);
+});
