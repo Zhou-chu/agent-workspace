@@ -89,7 +89,7 @@ test('frontend-only browser distinguishes empty room history from an expired ses
   });
 });
 
-test('a stalled group history refresh keeps the timeline and recovers after a later notification', async () => {
+test('a backwards group history cursor keeps the timeline and recovers after a later notification', async () => {
   await isolatedFrontend({}, async ({page,origin,sockets,mock}) => {
     const original=fixtures.MessagePage.messages[0];
     const joined={...original,id:'startup-reconcile',body:'实时连接已同步'};
@@ -107,17 +107,19 @@ test('a stalled group history refresh keeps the timeline and recovers after a la
     await expect(page.locator('.message .body').getByText(joined.body,{exact:true})).toBeVisible();
 
     const cursors=[];
+    const stale={...original,id:'uncommitted-history',body:'这批历史不应显示'};
     mock.setHistoryResponse(cursor=>{
       cursors.push(cursor);
       return cursor===null
-        ? {messages:[],nextCursor:'8',hasMore:true}
-        : {messages:[],nextCursor:'8',hasMore:false};
+        ? {messages:[stale],nextCursor:'10',hasMore:true}
+        : {messages:[],nextCursor:'9',hasMore:false};
     });
     sockets[0].send(JSON.stringify(fixtures.RealtimeEvent));
     const error=page.getByText('消息未刷新：会话分页未能继续，请重试。',{exact:true});
     await expect(error).toBeVisible();
     await expect(message).toBeVisible();
-    expect(cursors).toEqual([null]);
+    await expect(page.getByText(stale.body,{exact:true})).toHaveCount(0);
+    expect(cursors).toEqual([null,'10']);
 
     const recovered={...original,id:'m2',body:'历史已恢复'};
     mock.setHistoryResponse(cursor=>{
@@ -128,6 +130,6 @@ test('a stalled group history refresh keeps the timeline and recovers after a la
     await expect(page.locator('.message .body').getByText(recovered.body,{exact:true})).toBeVisible();
     await expect(error).not.toBeVisible();
     await expect(message).toBeVisible();
-    expect(cursors).toEqual([null,null]);
+    expect(cursors).toEqual([null,'10',null]);
   });
 });

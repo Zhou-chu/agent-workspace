@@ -473,3 +473,31 @@ test('room refresh keeps transient errors separate from expired sessions and can
   await late();
   assert.equal(expired,1);
 });
+
+test('catch-up rejects a backwards cursor without requesting or returning the stale page',async()=>{
+  for (const hasMore of [true,false]) {
+    const requested=[];
+    await assert.rejects(collectRoomPages(async cursor=>{
+      requested.push(cursor);
+      if (requested.length>1) return {messages:[],nextCursor:cursor,hasMore:false};
+      return {messages:[{id:'stale'}],nextCursor:'99',hasMore};
+    },'100',[{id:'retained'}],()=>true),/分页/);
+    assert.deepEqual(requested,['100']);
+  }
+});
+
+test('catch-up preserves an equal terminal cursor above safe integer precision',async()=>{
+  const cursor='9999999999999998';
+  assert.equal((await collectRoomPages(async()=>({messages:[],nextCursor:cursor,hasMore:false}),
+    cursor,[],()=>true)).nextCursor,cursor);
+  const advanced='9999999999999999';
+  assert.equal((await collectRoomPages(async()=>({messages:[{id:'new'}],nextCursor:advanced,hasMore:false}),
+    cursor,[],()=>true)).nextCursor,advanced);
+});
+
+test('catch-up rejects malformed cursors before requesting another history page',async()=>{
+  for (const nextCursor of [17,'?', '10000000000000000']) {
+    await assert.rejects(collectRoomPages(async()=>({messages:[],nextCursor,hasMore:false}),
+      '1',[],()=>true),/分页/);
+  }
+});

@@ -37,18 +37,26 @@ export function chooseRoom(rooms, preferred) {
 
 export async function collectRoomPages(loadPage, cursor, previous, stillActive, {maxMessages=Infinity}={}) {
   const messages = new Map(previous.map(message => [message.id, message]));
-  const seen = new Set([cursor]);
   let loaded = 0;
   while (stillActive()) {
     const page = await loadPage(cursor);
     if (!stillActive()) return null;
+    const next = page.nextCursor ?? cursor;
+    // The wire format permits 16 decimal digits, beyond Number's exact range.
+    if (next != null && (typeof next !== 'string' || !/^[0-9]{1,16}$/.test(next))) {
+      throw new Error('会话分页未能继续，请重试。');
+    }
+    const offset = BigInt(next ?? '0');
+    const previousOffset = BigInt(cursor ?? '0');
+    if (offset < previousOffset ||
+      (page.hasMore && (!page.messages.length || offset === previousOffset))) {
+      throw new Error('会话分页未能继续，请重试。');
+    }
     for (const message of page.messages) messages.set(message.id, message);
-    if (!page.hasMore) return {messages:[...messages.values()],nextCursor:page.nextCursor ?? cursor,hasMore:false};
-    if (!page.messages.length || !page.nextCursor || seen.has(page.nextCursor)) throw new Error('会话分页未能继续，请重试。');
+    if (!page.hasMore) return {messages:[...messages.values()],nextCursor:next,hasMore:false};
     loaded += page.messages.length;
     if (loaded >= maxMessages) return {messages:[...messages.values()],nextCursor:page.nextCursor,hasMore:true};
     cursor = page.nextCursor;
-    seen.add(cursor);
   }
   return null;
 }
