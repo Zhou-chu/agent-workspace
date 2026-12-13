@@ -189,3 +189,43 @@ test('a published announcement remains confirmed when refreshing the group fails
   assert.match(panel.querySelector('.group-announcement').textContent,/今天集合/);
   assert.equal(writes,1);
 });
+
+test('contacts failure in an open group invite form can retry without reopening',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const el=(tag,attrs={},...children)=>{
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));
+    return node;
+  };
+  let reads=0;
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path){
+      if(path==='/api/contacts'){
+        if(++reads===1) throw Error('连接中断');
+        return {friends:[{id:'bob',name:'Bob'}]};
+      }
+      if(path.endsWith('/announcements')) return {announcements:[]};
+      return {role:'member',members:[]};
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'alice',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  doc.body.append(panel);panel.hidden=false;await refresh();
+  const control=label=>[...panel.querySelectorAll('button')].find(button=>button.textContent===label);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  control('邀请好友').click();
+  await settle();
+  assert.match(panel.textContent,/好友列表未加载：连接中断/);
+  assert.doesNotMatch(panel.textContent,/正在载入好友/);
+  control('重试加载好友').click();
+  await settle();
+  assert.equal(panel.querySelector('option[value="bob"]').textContent,'Bob');
+  assert.equal(control('重试加载好友'),undefined);
+  assert.equal(reads,2);
+});

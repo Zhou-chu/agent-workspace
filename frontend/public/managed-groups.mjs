@@ -149,6 +149,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
   const body=el('div',{class:'group-admin-content'});
   const panel=el('div',{class:'member-panel managed-member-panel',hidden:''},info,loadError,retryLoad,body);
   let details, announcements=[], queue=[], friends, invitationOpen=false;
+  let contactLoad=0, contactError='';
   let announcementDraft='', announcementRevision=0, selectedFriend='', pendingConfirmation;
   let working=false, refreshing=false, queued=false;
   const opened=()=>active()&&!panel.hidden;
@@ -209,6 +210,9 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
 
   function inviteForm() {
     if(!invitationOpen) return null;
+    if(contactError) return el('div',{class:'row'},
+      el('p',{role:'status'},'好友列表未加载：'+contactError),
+      button('重试加载好友',()=>{void loadFriends();},{class:'subtle'}));
     if(!friends) return el('p',{role:'status'},'正在载入好友…');
     const currentMembers=new Set(details.members.map(member=>member.id));
     const choices=friends.filter(friend=>!currentMembers.has(friend.id));
@@ -228,17 +232,29 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     }},field('选择好友',select),send);
   }
 
-  async function toggleInviteForm() {
-    invitationOpen=!invitationOpen;
+  async function loadFriends() {
+    const request=++contactLoad;
+    contactError='';
+    friends=undefined;
     paint();
-    if(!invitationOpen) return;
+    const current=()=>request===contactLoad&&opened()&&invitationOpen;
     try {
       const result=await api('/api/contacts');
-      if(!opened()||!invitationOpen) return;
+      if(!current()) return;
       friends=result.friends;
       paint();
       panel.querySelector('select')?.focus();
-    } catch(error) {if(opened()) info.textContent=error.message;}
+    } catch(error) {
+      if(!current()) return;
+      contactError=error instanceof Error?error.message||'请重试':'请重试';
+      paint();
+    }
+  }
+
+  function toggleInviteForm() {
+    invitationOpen=!invitationOpen;
+    if(invitationOpen) void loadFriends();
+    else {contactLoad++;paint();}
   }
 
   function announcementSection(role) {
@@ -273,7 +289,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
         el('h2',{},'群成员'),el('p',{class:'muted'},'你的角色：'+(titles[role]??'未知角色')),
         listRows(details.members,member=>memberRow(member,role),'暂无群成员'),
         confirmBox(role),
-        el('div',{class:'row'},button('邀请好友',()=>{void toggleInviteForm();},{class:'subtle','aria-expanded':String(invitationOpen)}),
+        el('div',{class:'row'},button('邀请好友',toggleInviteForm,{class:'subtle','aria-expanded':String(invitationOpen)}),
           mayLeaveGroup(role)?button('退出群聊',()=>{
             pendingConfirmation={action:'leave',run:()=>post(base+'/leave',{})};
             paint();
