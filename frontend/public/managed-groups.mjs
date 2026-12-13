@@ -49,12 +49,22 @@ function inviteList({el, button, listRows}, invites, userId, managerQueue, onAct
   },empty);
 }
 
+export function createInviteReceipts() {
+  const completed=new Map();
+  return {
+    has:id=>completed.has(id),
+    record:(id,action)=>completed.set(id,action==='accept'?'accepted':'declined'),
+    apply:rows=>rows.map(row=>completed.has(row.id)?{...row,status:completed.get(row.id)}:row),
+  };
+}
+
 export function createGroupInvites(ui, {userId, active, openRoom}) {
   const {el,iconButton,notice,api}=ui;
   const content=el('div',{class:'group-invite-content'});
   const info=notice('status'), loadError=notice('status');
   const panel=el('section',{id:'group-invites','aria-label':'群聊邀请',class:'contact-panel',hidden:''},info,loadError,content);
-  let inFlight=false, queued=false, working=false, last;
+  let inFlight=false, queued=false, working=false, last, rows=[];
+  const receipts=createInviteReceipts();
   const opened=()=>active()&&!panel.hidden;
   const badge=el('span',{class:'group-invite-badge','aria-hidden':'true',hidden:''});
   const toggle=iconButton('群聊邀请','chat',()=>{
@@ -71,17 +81,24 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     if(event.key==='Escape'){event.stopPropagation();close();toggle.focus();}
   });
   async function onAction(invite,action,control) {
-    if(working) return;
+    if(working||receipts.has(invite.id)) return;
     working=true;
     control.disabled=true;
     info.textContent='';
     try {
       await patch(api,routeFor(invite.roomId)+'/invites/'+encodeURIComponent(invite.id),action);
       if(!active()) return;
+      receipts.record(invite.id,action);
+      paint();
       if(action==='accept') {
         info.textContent='已加入群聊。';
-        await openRoom(invite.roomId);
-        if(active()) close();
+        try {
+          await openRoom(invite.roomId);
+          if(active()) close();
+        } catch {
+          if(opened()) info.textContent='已加入群聊，但未能打开。请从会话列表重新打开。';
+        }
+        await refresh();
       } else {
         info.textContent='已拒绝群聊邀请。';
         await refresh();
@@ -89,6 +106,19 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     } catch(error) {
       if(opened()) info.textContent=error.message;
     } finally {working=false;control.disabled=false;}
+  }
+  function paint() {
+    const invites=receipts.apply(rows);
+    const count=invites.filter(invite=>invite.userId===userId&&invite.status==='pending_acceptance').length;
+    badge.hidden=!count;
+    badge.textContent=count>99?'99+':String(count);
+    if(count) toggle.setAttribute('aria-description',count+' 个待确认群聊邀请');
+    else toggle.removeAttribute('aria-description');
+    if(!opened()) return;
+    const view=JSON.stringify(invites);
+    if(view===last) return;
+    content.replaceChildren(inviteList(ui,invites,userId,false,onAction,'暂无群聊邀请'));
+    last=view;
   }
   async function refresh() {
     if(!active()) return;
@@ -98,18 +128,8 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
       const {invites}=await api('/api/im/group-invites');
       if(!active()||queued) return;
       loadError.textContent='';
-      const count=invites.filter(invite=>invite.userId===userId&&invite.status==='pending_acceptance').length;
-      badge.hidden=!count;
-      badge.textContent=count>99?'99+':String(count);
-      if(count) toggle.setAttribute('aria-description',count+' 个待确认群聊邀请');
-      else toggle.removeAttribute('aria-description');
-      if(opened()) {
-        const view=JSON.stringify(invites);
-        if(view!==last) {
-          content.replaceChildren(inviteList(ui,invites,userId,false,onAction,'暂无群聊邀请'));
-          last=view;
-        }
-      }
+      rows=invites;
+      paint();
     } catch(error) {
       if(opened()&&!queued) loadError.textContent=error.message;
     } finally {

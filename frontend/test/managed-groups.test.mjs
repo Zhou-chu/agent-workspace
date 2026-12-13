@@ -34,3 +34,17 @@ test('completed invitation states remain distinguishable',async()=>{
   const {inviteStatus}=await import('../public/managed-groups.mjs');
   assert.deepEqual(['accepted','rejected','declined','unknown'].map(inviteStatus),['已接受','审核未通过','已拒绝','状态未知']);
 });
+
+test('acknowledged invitation decisions take precedence over delayed pending reads',async()=>{
+  const {createInviteReceipts}=await import('../public/managed-groups.mjs');
+  const receipts=createInviteReceipts();
+  const rows=[{id:'a',status:'pending_acceptance'},{id:'b',status:'pending_acceptance'},{id:'c',status:'pending_review'}];
+  assert.equal(receipts.has('a'),false);
+  receipts.record('a','accept');
+  receipts.record('b','decline');
+  assert.equal(receipts.has('a'),true);
+  assert.equal(receipts.has('b'),true);
+  assert.deepEqual(receipts.apply(rows).map(row=>row.status),['accepted','declined','pending_review']);
+  assert.deepEqual(rows.map(row=>row.status),['pending_acceptance','pending_acceptance','pending_review']);
+  assert.equal(receipts.apply([{id:'c',status:'rejected'}])[0].status,'rejected');
+});

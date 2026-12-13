@@ -92,3 +92,42 @@ test('an announcement receipt never erases text typed for the next announcement'
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(field().value,'');
 });
+
+test('accepted group invite cannot send a second decision when opening the room fails',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const invite={id:'i1',roomId:'g1',roomName:'Group',inviterName:'Owner',userId:'alice',userName:'Alice',status:'pending_acceptance'};
+  let writes=0,opens=0;
+  function el(tag,attrs={},...children){
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    node.append(...children.filter(child=>child!=null));return node;
+  }
+  function button(label,action,attrs={}){
+    const node=el('button',attrs,label);node.addEventListener('click',action);return node;
+  }
+  const ui={el,button,iconButton:(label,glyph,action,attrs)=>button(label,action,attrs),
+    notice:role=>el('div',{role}),listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path,options){
+      if(options?.method==='PATCH'){writes++;return {invite:{...invite,status:'accepted'}};}
+      // A delayed read can still expose the old pending state.
+      return {invites:[invite]};
+    }};
+  const view=createGroupInvites(ui,{userId:'alice',active:()=>true,async openRoom(){opens++;throw Error('暂时打不开');}});
+  doc.body.append(view.toggle,view.panel);
+  view.toggle.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  const control=label=>[...view.panel.querySelectorAll('button')].find(b=>b.textContent===label);
+  const accept=control('接受群聊邀请'),decline=control('拒绝群聊邀请');
+  accept.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(view.panel.hidden,false);
+  assert.match(view.panel.textContent,/已加入群聊，但未能打开/);
+  assert.equal(control('接受群聊邀请'),undefined);
+  assert.equal(control('拒绝群聊邀请'),undefined);
+  accept.click();decline.click();
+  await view.refresh();
+  assert.equal(control('接受群聊邀请'),undefined);
+  assert.equal(writes,1);assert.equal(opens,1);
+});

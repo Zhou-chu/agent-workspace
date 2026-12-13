@@ -308,11 +308,12 @@ async function chatPage(target, epoch) {
   const groupInvites = managedGroups ? createGroupInvites(managedUI,{
     userId:state.session.user.id,active:()=>activeChat(),
     openRoom:async id=>{
-      const {room}=await api('/api/im/groups/'+encodeURIComponent(id));
-      if(!activeChat()) return;
-      if(!state.rooms.some(item=>item.id===id)) state.rooms.push(room);
-      selectRoom(id);
-      void refreshRooms();
+      try {
+        const {room}=await api('/api/im/groups/'+encodeURIComponent(id));
+        if(!activeChat()) return;
+        if(!state.rooms.some(item=>item.id===id)) state.rooms.push(room);
+        selectRoom(id);
+      } finally {void refreshRooms();}
     },
   }) : null;
   const contacts = modern && state.session.user.kind==='human'
