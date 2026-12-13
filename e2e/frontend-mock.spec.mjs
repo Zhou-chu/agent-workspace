@@ -133,3 +133,38 @@ test('a backwards group history cursor keeps the timeline and recovers after a l
     expect(cursors).toEqual([null,'10',null]);
   });
 });
+
+test('manual load-more rejects a backwards page and retries from the last good cursor', async () => {
+  await isolatedFrontend({},async({page,origin,mock})=>{
+    const original=fixtures.MessagePage.messages[0];
+    const synchronized={...original,id:'load-more-sync',body:'连接后的历史记录'};
+    let initialReads=0;
+    mock.setHistoryResponse(()=>({
+      ...fixtures.MessagePage,messages:++initialReads===1?[original]:[original,synchronized],
+    }));
+    await page.goto(origin);
+    await expect(page.getByText(synchronized.body,{exact:true})).toBeVisible();
+    const requested=[];
+    const more={...original,id:'load-more-prior',body:'已确认的下一页'};
+    const stale={...original,id:'load-more-stale',body:'倒退的历史页'};
+    const recovered={...original,id:'load-more-recovered',body:'已恢复的历史页'};
+    mock.setHistoryResponse(cursor=>{
+      requested.push(cursor);
+      if(requested.length===1) return {messages:[more],nextCursor:'8',hasMore:true};
+      if(requested.length===2) return {messages:[stale],nextCursor:'6',hasMore:false};
+      return {messages:[recovered],nextCursor:'9',hasMore:false};
+    });
+    await page.getByRole('button',{name:'刷新',exact:true}).click();
+    await expect(page.getByText(more.body,{exact:true})).toBeVisible();
+    const loadMore=page.getByRole('button',{name:'加载更多消息'});
+    await loadMore.click();
+    const error=page.getByText('消息未刷新：会话分页未能继续，请重试。',{exact:true});
+    await expect(error).toBeVisible({timeout:3000});
+    await expect(page.getByText(stale.body,{exact:true})).toHaveCount(0);
+    await loadMore.click();
+    await expect(page.getByText(recovered.body,{exact:true})).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await expect(loadMore).toHaveCount(0);
+    expect(requested).toEqual(['7','8','8']);
+  });
+});

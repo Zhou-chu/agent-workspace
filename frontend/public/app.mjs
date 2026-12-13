@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, chooseRoom, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -655,10 +655,11 @@ async function chatPage(target, epoch) {
         }
         const data = await api(path + '?' + query.toString());
         if (marker !== state.epoch) return;
+        const nextCursor = checkedHistoryCursor(data,state.cursor);
         const first = state.cursor == null;
         const changed = first || data.messages.length > 0 || state.hasMore !== Boolean(data.hasMore);
         state.items = mergeMessages(state.items, data.messages);
-        state.cursor = data.nextCursor ?? state.cursor;
+        state.cursor = nextCursor;
         state.hasMore = Boolean(data.hasMore);
         if (changed) paintFeed();
         markRendered();
