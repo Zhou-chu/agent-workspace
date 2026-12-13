@@ -190,7 +190,7 @@ test('a published announcement remains confirmed when refreshing the group fails
   assert.equal(writes,1);
 });
 
-test('contacts failure in an open group invite form can retry without reopening',async t=>{
+test('contacts failure retries in place and a late response cannot replace a reopened invite form',async t=>{
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());
   const doc=dom.window.document;
@@ -204,12 +204,16 @@ test('contacts failure in an open group invite form can retry without reopening'
     return node;
   };
   let reads=0;
+  const stale=Promise.withResolvers(), fresh=Promise.withResolvers();
+  t.after(()=>{stale.resolve({friends:[]});fresh.resolve({friends:[]});});
   const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
     field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
     listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
     async api(path){
       if(path==='/api/contacts'){
         if(++reads===1) throw Error('连接中断');
+        if(reads===3) return stale.promise;
+        if(reads===4) return fresh.promise;
         return {friends:[{id:'bob',name:'Bob'}]};
       }
       if(path.endsWith('/announcements')) return {announcements:[]};
@@ -228,4 +232,17 @@ test('contacts failure in an open group invite form can retry without reopening'
   assert.equal(panel.querySelector('option[value="bob"]').textContent,'Bob');
   assert.equal(control('重试加载好友'),undefined);
   assert.equal(reads,2);
+
+  control('邀请好友').click(); // close
+  control('邀请好友').click(); // start an older read
+  control('邀请好友').click(); // discard that request from this view
+  control('邀请好友').click(); // start the current read
+  assert.equal(reads,4);
+  fresh.resolve({friends:[{id:'carol',name:'Carol'}]});
+  await settle();
+  assert.equal(panel.querySelector('option[value="carol"]').textContent,'Carol');
+  stale.resolve({friends:[{id:'bob',name:'Bob'}]});
+  await settle();
+  assert.equal(panel.querySelector('option[value="carol"]').textContent,'Carol');
+  assert.equal(panel.querySelector('option[value="bob"]'),null);
 });
