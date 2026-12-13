@@ -88,3 +88,42 @@ test('preserves a successful retraction if object cleanup needs a later retry',a
   assert.deepEqual(calls.at(-1),['delete','stored']);
   assert.equal(warn.mock.callCount(),1);
 });
+
+// Header fixtures exercise media recognition without image decoding or external I/O.
+for (const [name,kind,mime,bytes] of [
+  ['版面.png','image','image/png',Buffer.from('89504e470d0a1a0a','hex')],
+  ['活动.jpg','image','image/jpeg',Buffer.from('ffd8ff','hex')],
+  ['插图.webp','image','image/webp',Buffer.from('RIFF0000WEBP')],
+  ['动图.gif','image','image/gif',Buffer.from('GIF87a')],
+  ['动画.gif','image','image/gif',Buffer.from('GIF89a')],
+  ['语音.webm','voice','audio/webm',Buffer.from('1a45dfa3','hex')],
+]) {
+  test('records ordinary '+name+' attachment metadata without changing the supplied bytes',async()=>{
+    const {service,blobs}=harness();
+    const message=await service.send(actor,'general',request(name,kind,mime,bytes));
+    const attachment=message.attachment;
+    assert.deepEqual([attachment.name,attachment.kind,attachment.mime,attachment.size],[name,kind,mime,bytes.length]);
+    assert.deepEqual(blobs.get(attachment.id),bytes);
+  });
+}
+
+test('an empty selection does not leave a file or a message in the room',async()=>{
+  const {service,calls,blobs}=harness();
+  await assert.rejects(service.send(actor,'general',request('notes.txt','file','text/plain')),{status:400});
+  assert.deepEqual(calls.map(([step])=>step),['member']);
+  assert.equal(blobs.size,0);
+});
+
+test('an interrupted ordinary attachment stream leaves no partial object or chat message',async()=>{
+  const {service,calls,blobs}=harness();
+  const req=request('会议记录.txt','file','text/plain');
+  const interruption=Error('synthetic stream interrupted');
+  const broken=Readable.from((async function*(){
+    yield Buffer.from('first chunk');
+    throw interruption;
+  })());
+  broken.headers=req.headers;
+  await assert.rejects(service.send(actor,'general',broken),error=>error===interruption);
+  assert.deepEqual(calls.map(([step])=>step),['member']);
+  assert.equal(blobs.size,0);
+});
