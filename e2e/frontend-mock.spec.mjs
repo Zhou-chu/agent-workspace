@@ -91,11 +91,20 @@ test('frontend-only browser distinguishes empty room history from an expired ses
 
 test('a stalled group history refresh keeps the timeline and recovers after a later notification', async () => {
   await isolatedFrontend({}, async ({page,origin,sockets,mock}) => {
-    await page.goto(origin);
     const original=fixtures.MessagePage.messages[0];
+    const joined={...original,id:'startup-reconcile',body:'实时连接已同步'};
+    let initialReads=0;
+    mock.setHistoryResponse(()=>{
+      initialReads++;
+      // The initial load and websocket-open reconciliation both fetch history.
+      // Only the reconciliation result introduces this message.
+      return {...fixtures.MessagePage,messages:initialReads===1?[original]:[original,joined]};
+    });
+    await page.goto(origin);
     const message=page.locator('.message .body').getByText(original.body,{exact:true});
     await expect(message).toBeVisible();
     await expect.poll(()=>sockets.length).toBe(1);
+    await expect(page.locator('.message .body').getByText(joined.body,{exact:true})).toBeVisible();
 
     const cursors=[];
     mock.setHistoryResponse(cursor=>{
@@ -113,7 +122,7 @@ test('a stalled group history refresh keeps the timeline and recovers after a la
     const recovered={...original,id:'m2',body:'历史已恢复'};
     mock.setHistoryResponse(cursor=>{
       cursors.push(cursor);
-      return {messages:[original,recovered],nextCursor:'8',hasMore:false};
+      return {messages:[original,joined,recovered],nextCursor:'8',hasMore:false};
     });
     sockets[0].send(JSON.stringify(fixtures.RealtimeEvent));
     await expect(page.locator('.message .body').getByText(recovered.body,{exact:true})).toBeVisible();
