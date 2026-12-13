@@ -143,9 +143,10 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
 export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) {
   const {el,button,field,notice,api,post,listRows,humanTime}=ui;
   const base=routeFor(roomId);
-  const info=notice('status');
+  const info=notice('status'), loadError=notice('status');
+  const retryLoad=button('重试加载',()=>{void refresh();},{class:'subtle',hidden:''});
   const body=el('div',{class:'group-admin-content'});
-  const panel=el('div',{class:'member-panel managed-member-panel',hidden:''},info,body);
+  const panel=el('div',{class:'member-panel managed-member-panel',hidden:''},info,loadError,retryLoad,body);
   let details, announcements=[], queue=[], friends, invitationOpen=false;
   let announcementDraft='', announcementRevision=0, selectedFriend='', pendingConfirmation;
   let working=false, refreshing=false, queued=false;
@@ -294,12 +295,17 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       if(!opened()) return;
       const pending=mayManageGroup(next.role)?(await api(base+'/invites')).invites:[];
       if(!opened()||queued) return;
+      loadError.textContent='';
+      retryLoad.hidden=true;
       details=next;
       announcements=news.announcements;
       queue=pending.filter(invite=>invite.status==='pending_review');
       if(previous!==JSON.stringify([details,announcements,queue])||!body.childElementCount) paint();
     } catch(error) {
-      if(opened()) info.textContent=error.message;
+      if(opened()) {
+        loadError.textContent='群聊信息未刷新：'+error.message;
+        retryLoad.hidden=false;
+      }
     } finally {
       refreshing=false;
       if(queued){queued=false;void refresh();}

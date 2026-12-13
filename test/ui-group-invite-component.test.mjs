@@ -131,3 +131,53 @@ test('accepted group invite cannot send a second decision when opening the room 
   assert.equal(control('接受群聊邀请'),undefined);
   assert.equal(writes,1);assert.equal(opens,1);
 });
+
+test('a published announcement remains confirmed when refreshing the group fails',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const owner={id:'owner',displayName:'Owner',role:'owner'};
+  let writes=0, failRead=false;
+  function el(tag,attrs={},...children){
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));return node;
+  }
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '10:00',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path){
+      if(failRead) throw Error('连接中断');
+      if(path.endsWith('/announcements')) return {announcements:writes?[{id:'a1',authorId:'owner',text:'今天集合'}]:[]};
+      if(path.endsWith('/invites')) return {invites:[]};
+      return {role:'owner',members:[owner]};
+    },
+    async post(path,data){
+      assert.equal(path,'/api/im/groups/g1/announcements');
+      assert.deepEqual(data,{text:'今天集合'});
+      writes++;failRead=true;
+      return {};
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  doc.body.append(panel);panel.hidden=false;await refresh();
+  const input=panel.querySelector('textarea');
+  input.value='今天集合';
+  input.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  input.closest('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.textContent,/已发布公告。/);
+  assert.match(panel.textContent,/群聊信息未刷新：连接中断/);
+  assert.equal(input.value,'');
+  const retry=[...panel.querySelectorAll('button')].find(control=>control.textContent==='重试加载');
+  assert.equal(retry.hidden,false);
+  failRead=false;
+  retry.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(retry.hidden,true);
+  assert.doesNotMatch(panel.textContent,/群聊信息未刷新/);
+  assert.match(panel.querySelector('.group-announcement').textContent,/今天集合/);
+  assert.equal(writes,1);
+});
