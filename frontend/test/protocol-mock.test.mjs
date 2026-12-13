@@ -35,24 +35,31 @@ test('frontend protocol mock separates an empty page from a service error and se
 test('frontend reconnect mock delivers the protocol event only from the active socket',()=>{
   const mock=createProtocolMock(fixtures);
   const events=[];
-  const scheduled=[];
+  const scheduled=new Map();
+  let nextTimer=0;
   let opens=0;
   const connection=createImConnection({
     location:'http://localhost:4320/',connect:mock.connect,onOpen:()=>opens++,onEvent:event=>events.push(event),
-    schedule:retry=>scheduled.push(retry),
+    schedule(run,delay) { scheduled.set(++nextTimer,{run,delay}); return nextTimer; },
+    cancel(id) { scheduled.delete(id); },
   });
   connection.start();
+  assert.deepEqual([...scheduled.values()].map(timer=>timer.delay),[10000]);
   mock.sockets[0].open();
+  assert.equal(scheduled.size,0);
   mock.sockets[0].close();
-  assert.equal(scheduled.length,1);
-  scheduled.shift()();
+  assert.equal(scheduled.size,1);
+  const [id,retry]=[...scheduled][0];
+  assert.equal(retry.delay,200);
+  scheduled.delete(id);
+  retry.run();
   mock.sockets[1].open();
   mock.sockets[0].emitFixture();
   mock.sockets[1].emitFixture();
   assert.equal(opens,2);
   assert.deepEqual(events,[fixtures.RealtimeEvent]);
   connection.stop();
-  assert.equal(scheduled.length,0);
+  assert.equal(scheduled.size,0);
 });
 
 test('frontend protocol mock fails closed for unmodelled endpoints instead of fetching live data',async()=>{
