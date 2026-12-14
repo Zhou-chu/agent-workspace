@@ -54,3 +54,22 @@ test('route-level parameters cannot drift beneath unchanged operations',()=>{
     {entry:'path:/api/rooms/{roomId}/messages',reason:'changed'},
   ]);
 });
+
+test('additive operations cannot point to an undeclared shared response schema',()=>{
+  const a=api();
+  a.paths['/api/synthetic-feature']={get:{responses:{200:{description:'Synthetic result',
+    content:{'application/json':{schema:{$ref:'./schemas.json#/$defs/UndeclaredReceipt'}}}}}}};
+  assert.deepEqual(checkCompatibility(baseline,a,schema()).violations,[
+    {entry:'operation:get /api/synthetic-feature',reason:'unresolved schema reference: ./schemas.json#/$defs/UndeclaredReceipt'},
+  ]);
+});
+
+test('additive shared definitions must resolve their nested schema links',()=>{
+  const s=schema();
+  s.$defs.SyntheticReceipt={type:'array',items:{$ref:'#/$defs/UndeclaredItem'}};
+  assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[
+    {entry:'schema:SyntheticReceipt',reason:'unresolved schema reference: #/$defs/UndeclaredItem'},
+  ]);
+  s.$defs.UndeclaredItem={type:'string'};
+  assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[]);
+});
