@@ -101,7 +101,7 @@ test('an announcement receipt never erases text typed for the next announcement'
   assert.equal(field().value,'');
 });
 
-test('accepted group invite cannot send a second decision when opening the room fails',async t=>{
+test('a wrong invite receipt does not open a room, and a confirmed decision cannot be repeated',async t=>{
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());
   const doc=dom.window.document;
@@ -118,7 +118,7 @@ test('accepted group invite cannot send a second decision when opening the room 
   const ui={el,button,iconButton:(label,glyph,action,attrs)=>button(label,action,attrs),
     notice:role=>el('div',{role}),listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
     async api(path,options){
-      if(options?.method==='PATCH'){writes++;return {invite:{...invite,status:'accepted'}};}
+      if(options?.method==='PATCH'){writes++;return {invite:{...invite,id:writes===1?'another-invite':invite.id,status:'accepted'}};}
       // A delayed read can still expose the old pending state.
       return {invites:[invite]};
     }};
@@ -130,6 +130,11 @@ test('accepted group invite cannot send a second decision when opening the room 
   const accept=control('接受群聊邀请'),decline=control('拒绝群聊邀请');
   accept.click();
   await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(opens,0);
+  assert.match(view.panel.textContent,/未确认群聊邀请操作/);
+  assert.ok(control('接受群聊邀请'));
+  accept.click();
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(view.panel.hidden,false);
   assert.match(view.panel.textContent,/已加入群聊，但未能打开/);
   assert.equal(control('接受群聊邀请'),undefined);
@@ -137,7 +142,7 @@ test('accepted group invite cannot send a second decision when opening the room 
   accept.click();decline.click();
   await view.refresh();
   assert.equal(control('接受群聊邀请'),undefined);
-  assert.equal(writes,1);assert.equal(opens,1);
+  assert.equal(writes,2);assert.equal(opens,1);
 });
 
 test('a published announcement remains confirmed when refreshing the group fails',async t=>{

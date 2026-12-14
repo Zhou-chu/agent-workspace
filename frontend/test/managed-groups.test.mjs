@@ -48,3 +48,15 @@ test('acknowledged invitation decisions take precedence over delayed pending rea
   assert.deepEqual(rows.map(row=>row.status),['pending_acceptance','pending_acceptance','pending_review']);
   assert.equal(receipts.apply([{id:'c',status:'rejected'}])[0].status,'rejected');
 });
+
+test('invitation receipt confirms the matching group, person and requested decision',async()=>{
+  const {confirmGroupInviteDecision}=await import('../public/managed-groups.mjs');
+  const invite={id:'i1',roomId:'group',userId:'user'};
+  assert.doesNotThrow(()=>confirmGroupInviteDecision({invite:{...invite,status:'pending_acceptance'}},invite,'approve'));
+  assert.doesNotThrow(()=>confirmGroupInviteDecision({invite:{...invite,status:'rejected'}},invite,'reject'));
+  for (const received of [
+    null, {...invite,userId:'different',status:'accepted'}, {...invite,roomId:'different',status:'accepted'},
+    {...invite,status:'pending_acceptance'},
+  ]) assert.throws(()=>confirmGroupInviteDecision({invite:received},invite,'accept'),/未确认群聊邀请操作/);
+  assert.throws(()=>confirmGroupInviteDecision({invite},invite,'open'),/未确认群聊邀请操作/);
+});

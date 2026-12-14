@@ -36,6 +36,23 @@ const endpoint = '/api/im/groups';
 const patch = (api, path, action) => api(path,{method:'PATCH',data:{action}});
 const routeFor = roomId => endpoint+'/'+encodeURIComponent(roomId);
 
+const decisionStatus = new Map([
+  ['approve','pending_acceptance'], ['reject','rejected'], ['accept','accepted'], ['decline','declined'],
+]);
+
+export function confirmGroupInviteDecision(response, expected, action) {
+  const invite=response?.invite;
+  const status=decisionStatus.get(action);
+  if(!status || invite?.id!==expected.id || invite.roomId!==expected.roomId ||
+      invite.userId!==expected.userId || invite.status!==status) {
+    throw new Error('未确认群聊邀请操作，请刷新后重试。');
+  }
+}
+
+async function decideInvite(api, path, invite, action) {
+  confirmGroupInviteDecision(await patch(api,path,action),invite,action);
+}
+
 function inviteList({el, button, listRows}, invites, userId, managerQueue, onAction, empty) {
   return listRows(invites, invite => {
     const actions = inviteOperations(invite,userId,managerQueue);
@@ -87,7 +104,7 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     control.disabled=true;
     info.textContent='';
     try {
-      await patch(api,routeFor(invite.roomId)+'/invites/'+encodeURIComponent(invite.id),action);
+      await decideInvite(api,routeFor(invite.roomId)+'/invites/'+encodeURIComponent(invite.id),invite,action);
       if(!active()) return;
       receipts.record(invite.id,action);
       paint();
@@ -299,7 +316,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
         inviteForm()),
       mayManageGroup(role)?el('section',{'aria-label':'待审核邀请'},el('h2',{},'待审核邀请'),
         inviteList(ui,queue,userId,true,(invite,action,control)=>execute(control,
-          ()=>patch(api,base+'/invites/'+encodeURIComponent(invite.id),action),'已处理群聊邀请。'),'暂无待审核邀请')):null,
+          ()=>decideInvite(api,base+'/invites/'+encodeURIComponent(invite.id),invite,action),'已处理群聊邀请。'),'暂无待审核邀请')):null,
       announcementSection(role));
   }
 
