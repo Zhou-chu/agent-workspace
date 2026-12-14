@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -565,7 +565,11 @@ async function chatPage(target, epoch) {
         const attempt={};
         pendingRetractions.set(message.id,attempt);
         event.currentTarget.disabled=true;
-        try { await post(path+'/'+encodeURIComponent(message.id)+'/retract',{}); await refresh(true,true); }
+        try {
+          const receipt=await post(path+'/'+encodeURIComponent(message.id)+'/retract',{});
+          requireRetractionReceipt(receipt,room.id,message.id);
+          await refresh(true,true);
+        }
         catch(error) {
           if(marker!==state.epoch) return;
           if(error.status===401) mountLogin('登录已失效，请重新登录。');

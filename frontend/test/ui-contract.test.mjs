@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -585,4 +585,13 @@ test('attachment receipt matches both the enclosing conversation and selected me
   assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','image'),/附件的回执/);
   assert.throws(()=>requireAttachmentReceipt(receipt,'room-b','file'),/消息回执/);
   assert.throws(()=>requireAttachmentReceipt({message:{id:'text-1',roomId:'room-a'}},'room-a','file'),/附件的回执/);
+});
+
+test('a retraction receipt must confirm the exact room, message and operation',()=>{
+  const message={id:'same',roomId:'room-a',retractedAt:'2026-12-14T00:00:00Z'};
+  assert.doesNotThrow(()=>requireRetractionReceipt({message},'room-a','same'));
+  for(const receipt of [{}, {message:{...message,id:'other'}}, {message:{...message,roomId:'room-b'}},
+    {message:{...message,retractedAt:null}}, {message:{...message,retractedAt:'pending'}}]) {
+    assert.throws(()=>requireRetractionReceipt(receipt,'room-a','same'),/撤回回执/);
+  }
 });

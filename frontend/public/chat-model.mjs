@@ -14,6 +14,14 @@ export function requireTextSendReceipt(receipt, roomId) {
   }
 }
 
+export function requireRetractionReceipt(receipt, roomId, messageId) {
+  const message = receipt?.message;
+  if (message?.id !== messageId || message.roomId !== roomId ||
+      typeof message.retractedAt !== 'string' || !Number.isFinite(Date.parse(message.retractedAt))) {
+    throw new Error('服务未返回这条消息的撤回回执');
+  }
+}
+
 export function requireAttachmentReceipt(receipt, roomId, kind) {
   requireTextSendReceipt(receipt, roomId);
   if (receipt.message.attachment?.kind !== kind) throw new Error('服务未返回当前附件的回执');
