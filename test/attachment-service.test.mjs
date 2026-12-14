@@ -16,7 +16,7 @@ function harness({send, remove}={}) {
     },
     getMessageAttachment(user,room,id) {
       calls.push(['lookup',user.id,room,id]);
-      return {id:'stored',name:'notes.txt',size:2};
+      return {id:'stored',name:'notes.txt',size:2,sha256:createHash('sha256').update('ok').digest('hex')};
     },
     retractMessage(user,room,id) {
       calls.push(['retract',user.id,room,id]);
@@ -135,4 +135,25 @@ test('a voice upload accepts a media type with optional whitespace around its pa
   assert.equal(message.attachment.mime,'audio/webm');
   assert.equal(message.attachment.kind,'voice');
   assert.deepEqual(blobs.get(message.attachment.id),bytes);
+});
+
+test('a same-size corrupted attachment is not returned as a successful download',async()=>{
+  const {service,blobs}=harness();
+  blobs.set('stored',Buffer.from('no'));
+  await assert.rejects(service.get(actor,'general','message-1'),{status:404});
+  blobs.set('stored',Buffer.from('ok'));
+  assert.deepEqual((await service.get(actor,'general','message-1')).bytes,Buffer.from('ok'));
+});
+
+test('oversized ordinary uploads are rejected before a message or object is stored',async()=>{
+  const announced=harness(), streamed=harness();
+  const declared=request('large-notes.txt','file','text/plain',Buffer.from('ignored'));
+  declared.headers['content-length']=String(10*1024*1024+1);
+  await assert.rejects(announced.service.send(actor,'general',declared),{status:413});
+  const unknown=request('large-notes.txt','file','text/plain',Buffer.alloc(10*1024*1024),Buffer.from('over'));
+  await assert.rejects(streamed.service.send(actor,'general',unknown),{status:413});
+  for(const h of [announced,streamed]){
+    assert.deepEqual(h.calls.map(([step])=>step),['member']);
+    assert.equal(h.blobs.size,0);
+  }
 });

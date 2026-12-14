@@ -1,6 +1,6 @@
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createLocalStorage, MAX_OBJECT_BYTES } from '../storage/index.mjs';
-import { reject } from './workspace.mjs';
+import { digest, reject } from './workspace.mjs';
 
 export const localImStorage = directory => createLocalStorage({directory});
 const byImageType = new Map([
@@ -68,7 +68,7 @@ export function attachmentService({store,objects}) {
       if(!['file','image','voice'].includes(kind)||typeof clientRequestId!=='string'||!/^[a-z0-9_-]{1,100}$/i.test(clientRequestId)) reject(400,'Invalid attachment request');
       const bytes=await readBounded(req);
       const mime=mediaType(kind,req.headers['content-type']?.split(';',1)[0].trim().toLowerCase(),bytes);
-      const id=randomUUID(), sha256=createHash('sha256').update(bytes).digest('hex');
+      const id=randomUUID(), sha256=digest(bytes);
       store.requireRoomMember(actor,roomId);
       await objects.put(id,bytes);
       try {
@@ -81,10 +81,10 @@ export function attachmentService({store,objects}) {
       }
     },
     async get(actor,roomId,messageId){
-      const attachment=store.getMessageAttachment(actor,roomId,messageId);
+      const {sha256,...attachment}=store.getMessageAttachment(actor,roomId,messageId);
       const bytes=await objects.get(attachment.id);
       store.getMessageAttachment(actor,roomId,messageId);
-      if(!bytes || bytes.length!==attachment.size) reject(404,'Attachment not found');
+      if(!bytes || bytes.length!==attachment.size || digest(bytes)!==sha256) reject(404,'Attachment not found');
       return {attachment,bytes};
     },
     async retract(actor,roomId,messageId){

@@ -105,7 +105,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const canReadRoom = (a,r) => Boolean(a?.id && getActor(a.id)?.enabled && contacts.visible(a.id,r) &&
     get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',r,a.id));
   const publicAttachment = r => ({id:r.id,name:r.name,mime:r.mime,kind:r.kind,size:r.size});
-  const attachmentFor = messageId => get('SELECT id,name,mime,kind,size FROM message_attachments WHERE message_id=?',messageId);
+  const attachmentFor = messageId => get('SELECT id,name,mime,kind,size,sha256 FROM message_attachments WHERE message_id=?',messageId);
   const msg = r => ({id:r.id, roomId:r.room_id, authorId:r.author_id, authorName:r.author_name, authorKind:r.author_kind, body:r.body,
     mentions:JSON.parse(r.mentions), replyTo:r.reply_to, taskRef:r.task_ref, createdAt:r.created_at,
     ...(r.retracted_at ? {retractedAt:r.retracted_at} : r.attachment_id ? {
@@ -256,7 +256,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       if (!row || row.room_id!==roomId || row.retracted_at) reject(404,'Attachment not found');
       const attachment=attachmentFor(messageId);
       if (!attachment) reject(404,'Attachment not found');
-      return publicAttachment(attachment);
+      return {...publicAttachment(attachment),sha256:attachment.sha256};
     },
     retractMessage(a,roomId,messageId) {
       return tx(() => {

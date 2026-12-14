@@ -101,7 +101,9 @@ test('attachment metadata is scoped, deduplicated and removed on retract', () =>
     assert.throws(()=>ws.getMessageAttachment(human,room.id,message.id),{status:404});
     ws.setRoomHumanMember(ws.owner,room.id,human.id,true);
     assert.equal(ws.canReadRoom(human,room.id),true);
-    assert.deepEqual(ws.getMessageAttachment(human,room.id,message.id),message.attachment);
+    const {sha256,...downloadMetadata}=ws.getMessageAttachment(human,room.id,message.id);
+    assert.equal(sha256,attachment.sha256);
+    assert.deepEqual(downloadMetadata,message.attachment);
     assert.equal(ws.retractMessage(ws.owner,room.id,message.id).attachment,undefined);
     assert.equal(ws.send(ws.owner,room.id,input,attachment).attachment,undefined);
     assert.throws(()=>ws.getMessageAttachment(human,room.id,message.id),{status:404});
