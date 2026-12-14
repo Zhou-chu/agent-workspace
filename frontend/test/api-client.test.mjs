@@ -197,3 +197,16 @@ test('a stalled handshake is retired, retried, and cannot deliver events after r
   assert.equal(sockets[2].closed,1);
   assert.equal(timers.size,0);
 });
+
+test('a successful HTTP status cannot turn a JSON scalar into a mutation receipt', async () => {
+  for(const value of [true, false, 1, 0, 'accepted', '', null]) {
+    const {post}=createApiClient({fetchImpl:async()=>Response.json(value)});
+    await assert.rejects(post('/api/rooms/general/messages/example/retract',{}),{
+      message:'服务返回了无法读取的内容',
+    });
+  }
+  for(const value of [{ok:true}, []]) {
+    const {api}=createApiClient({fetchImpl:async()=>Response.json(value)});
+    assert.deepEqual(await api('/api/rooms'),value);
+  }
+});

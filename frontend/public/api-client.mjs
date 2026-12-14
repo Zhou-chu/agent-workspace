@@ -110,7 +110,7 @@ export function createApiClient({fetchImpl=globalThis.fetch}={}) {
       error.status=response.status;
       throw error;
     }
-    if(!data) throw new Error('服务返回了无法读取的内容');
+    if(data===null||typeof data!=='object') throw new Error('服务返回了无法读取的内容');
     return data;
   }
 

@@ -656,3 +656,33 @@ test('an expired retraction asks for login and does not repeat the action', asyn
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('a scalar retraction receipt is shown as unconfirmed, and the user can retry', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const body='撤回回执不完整时保留的合成消息';
+    await send(page,body);
+    let attempts=0;
+    const malformed=async route=>{
+      attempts++;
+      await route.fulfill({status:200,json:true});
+    };
+    await page.route('**/retract',malformed);
+    const original=page.locator('.message').filter({hasText:body});
+    const action=original.getByRole('button',{name:'撤回',exact:true});
+    await action.click();
+    await expect(page.getByText('未能撤回消息：服务返回了无法读取的内容',{exact:true})).toBeVisible();
+    await expect(original.locator('.body').getByText(body,{exact:true})).toBeVisible();
+    await expect(action).toBeEnabled();
+    expect(attempts).toBe(1);
+    await page.unroute('**/retract',malformed);
+    await action.click();
+    await expect(page.getByText('消息已撤回',{exact:true})).toBeVisible();
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
