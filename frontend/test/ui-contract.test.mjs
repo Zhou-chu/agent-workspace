@@ -607,3 +607,44 @@ test('a retraction receipt must confirm the exact room, message and operation',(
     assert.throws(()=>requireRetractionReceipt(receipt,'room-a','same'),/撤回回执/);
   }
 });
+
+test('realtime invalidation drops a removed managed group even outside chat',()=>{
+  const touched=[];
+  const state={page:'settings',roomId:'active',discardManagedRoom:id=>touched.push(['remove',id]),
+    refreshRooms:()=>touched.push(['rooms']),sync:()=>touched.push(['sync'])};
+  const receive=createChatEventHandler(state,()=>assert.fail('must use mounted invalidation'));
+  receive({type:'room.changed',roomId:'active'});
+  receive({type:'group-membership.changed',roomId:'former'});
+  assert.deepEqual(touched,[['remove','former']]);
+});
+
+test('realtime hints are safe when the conversation UI has not mounted yet',()=>{
+  const state={page:'chat',roomId:'active'};
+  const receive=createChatEventHandler(state,()=>assert.fail());
+  for(const event of [
+    {type:'room.changed',roomId:'active'},
+    {type:'read.changed',roomId:'active'},
+    {type:'contacts.changed'},
+    {type:'group-invites.changed'},
+    {type:'unknown'},
+  ]) assert.doesNotThrow(()=>receive(event));
+});
+
+test('room refresh does not issue reads or publish results after leaving the view',async()=>{
+  let active=false, calls=0, resolve;
+  const seen=[];
+  const refresh=createRoomRefresher({
+    active:()=>active,
+    load:()=>{calls++;return new Promise(r=>{resolve=r;});},
+    apply:rooms=>seen.push(rooms),
+    onExpired:()=>assert.fail(),
+  });
+  await refresh();
+  active=true;
+  const pending=refresh();
+  active=false;
+  resolve([{id:'stale-room'}]);
+  await pending;
+  assert.equal(calls,1);
+  assert.deepEqual(seen,[]);
+});
