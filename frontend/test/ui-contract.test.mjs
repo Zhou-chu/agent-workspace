@@ -525,3 +525,48 @@ test('realtime routes changes only to the affected chat views', () => {
   delete state.discardManagedRoom;
   check({type:'group-membership.changed', roomId:'active'}, [['discardCachedGroup','active']]);
 });
+
+test('a newer visible read cursor is not lost when an in-flight receipt fails', async () => {
+  let visible='4', rejectFirst;
+  const sent=[], accepted=[], errors=[];
+  const observe=createReadAcknowledger({
+    visibleCursor:()=>visible,
+    send:cursor=>{
+      sent.push(cursor);
+      return cursor==='4' ? new Promise((_,reject)=>{rejectFirst=reject;}) : Promise.resolve();
+    },
+    onAccepted:cursor=>accepted.push(cursor),
+    onError:error=>errors.push(error.message),
+  });
+  const first=observe();
+  visible='5';
+  await observe();
+  visible='6';
+  await observe();
+  assert.deepEqual(sent,['4']);
+  rejectFirst(new Error('Network unavailable'));
+  await first;
+  assert.deepEqual(sent,['4','6']);
+  assert.deepEqual(accepted,['6']);
+  assert.deepEqual(errors,['Network unavailable']);
+});
+
+for(const failure of ['older','hidden','expired']) {
+  test(`a failed read flush never replays an observation that is ${failure}`, async () => {
+    let visible='10', rejectFirst;
+    const sent=[];
+    const observe=createReadAcknowledger({
+      visibleCursor:()=>visible,
+      send:cursor=>{sent.push(cursor);return new Promise((_,reject)=>{rejectFirst=reject;});},
+      onAccepted:assert.fail, onError:()=>{},
+    });
+    const first=observe();
+    visible='11';
+    await observe();
+    if(failure==='older') visible='9';
+    if(failure==='hidden') visible=null;
+    rejectFirst(Object.assign(new Error('Unavailable'),{status:failure==='expired'?401:503}));
+    await first;
+    assert.deepEqual(sent,['10']);
+  });
+}

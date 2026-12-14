@@ -71,29 +71,35 @@ export function visibleReadCursor({ active, focused, visible, conversationVisibl
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
 }
 
-// Serialize acknowledgements for one conversation. A failed request is retried
-// only after another user or realtime observation, not in a tight loop.
+// Serialize acknowledgements for one conversation. On failure, only a strictly
+// newer observation made while the request was pending can trigger a follow-up.
 export function createReadAcknowledger({visibleCursor, send, onAccepted, onError}) {
-  let acknowledged = null, reading = false;
+  let acknowledged = null, inFlight = null, sawNewer = false;
   // Visible cursors are canonical decimal strings. Compare without coercion.
-  const advances = cursor => Boolean(cursor && (acknowledged === null ||
-    cursor.length > acknowledged.length ||
-    (cursor.length === acknowledged.length && cursor > acknowledged)));
+  const advances = (cursor, previous) => Boolean(cursor && (previous === null ||
+    cursor.length > previous.length ||
+    (cursor.length === previous.length && cursor > previous)));
   return async function acknowledge() {
     const cursor = visibleCursor();
-    if (reading || !advances(cursor)) return;
-    reading = true;
+    if (inFlight !== null) {
+      sawNewer ||= advances(cursor, inFlight);
+      return;
+    }
+    if (!advances(cursor, acknowledged)) return;
+    inFlight = cursor;
+    sawNewer = false;
+    let expired = false;
     try {
       await send(cursor);
       acknowledged = cursor;
       onAccepted(cursor);
     } catch (error) {
+      expired = error?.status === 401;
       onError(error);
     } finally {
-      reading = false;
-      if (acknowledged === cursor) {
-        const next = visibleCursor();
-        if (advances(next)) void acknowledge();
+      inFlight = null;
+      if (!expired && (acknowledged === cursor || sawNewer) && advances(visibleCursor(), cursor)) {
+        void acknowledge();
       }
     }
   };
