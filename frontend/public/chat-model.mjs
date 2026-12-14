@@ -14,6 +14,11 @@ export function requireTextSendReceipt(receipt, roomId) {
   }
 }
 
+export function requireAttachmentReceipt(receipt, roomId, kind) {
+  requireTextSendReceipt(receipt, roomId);
+  if (receipt.message.attachment?.kind !== kind) throw new Error('服务未返回当前附件的回执');
+}
+
 export function beginDraftSend(draft, nextRequestId) {
   const payload = createChatPayload(draft, '');
   const signature = JSON.stringify(payload);

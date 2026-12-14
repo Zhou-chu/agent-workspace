@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -690,7 +690,7 @@ async function chatPage(target, epoch) {
     const sendMedia=createAttachmentSender({
       current:()=>marker===state.epoch,
       nextRequestId:requestId,
-      upload:(file,kind,id)=>uploadAttachment(roomPath+'/attachments',file,kind,id),
+      upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind),
       onPending:()=>{mediaStatus.textContent='正在发送…';},
       onConfirmed:()=>{mediaStatus.textContent='';},
       refresh:()=>refresh(true,true),

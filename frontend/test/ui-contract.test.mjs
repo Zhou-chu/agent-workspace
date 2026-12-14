@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -577,4 +577,12 @@ test('a text receipt must identify a saved message in the originating room',()=>
     assert.throws(()=>requireTextSendReceipt(response,'room-a'),/服务未返回当前会话的消息回执/);
   }
   assert.doesNotThrow(()=>requireTextSendReceipt({message:{id:'saved',roomId:'room-a'}},'room-a'));
+});
+
+test('attachment receipt matches both the enclosing conversation and selected media kind',()=>{
+  const receipt={message:{id:'file-1',roomId:'room-a',attachment:{kind:'file'}}};
+  assert.doesNotThrow(()=>requireAttachmentReceipt(receipt,'room-a','file'));
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','image'),/附件的回执/);
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-b','file'),/消息回执/);
+  assert.throws(()=>requireAttachmentReceipt({message:{id:'text-1',roomId:'room-a'}},'room-a','file'),/附件的回执/);
 });

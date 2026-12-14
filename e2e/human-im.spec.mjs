@@ -586,7 +586,8 @@ test('an expired attachment session returns to login without submitting the file
   }
 });
 
-test('retry after a lost attachment receipt keeps one downloadable message', async () => {
+for (const lostReceipt of ['network error', 'empty success']) {
+test('retry after an attachment '+lostReceipt+' keeps one downloadable message', async () => {
   const {origin,ownerKey,stop}=await launch();
   let browser;
   try {
@@ -599,7 +600,9 @@ test('retry after a lost attachment receipt keeps one downloadable message', asy
       ids.push(route.request().headers()['x-agentchat-request-id']);
       const response=await route.fetch();
       upstreamStatuses.push(response.status());
-      if(ids.length===1) {
+      if(ids.length===1 && lostReceipt==='empty success') {
+        await route.fulfill({response,json:{}});
+      } else if(ids.length===1) {
         await response.dispose();
         await route.abort('failed');
       } else await route.fulfill({response});
@@ -630,6 +633,7 @@ test('retry after a lost attachment receipt keeps one downloadable message', asy
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+}
 
 test('an expired retraction asks for login and does not repeat the action', async () => {
   const {origin,ownerKey,stop}=await launch();
