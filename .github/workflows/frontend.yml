@@ -50,6 +50,7 @@ jobs:
           node-version: '24'
       - run: npm --prefix frontend ci --ignore-scripts --no-audit --no-fund
       - run: npm --prefix frontend run build
+      - run: npm --prefix frontend run build:preview
       - run: npm --prefix e2e ci --ignore-scripts --no-audit --no-fund
       - run: npx --prefix e2e --no-install playwright install --with-deps chromium
-      - run: npm --prefix e2e test -- frontend-mock.spec.mjs
+      - run: npm --prefix e2e test -- frontend-mock.spec.mjs vercel-preview.spec.mjs

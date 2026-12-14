@@ -1,6 +1,7 @@
 {
   "e2e/frontend-mock.spec.mjs": "e2e",
   "e2e/human-im.spec.mjs": "e2e",
+  "e2e/vercel-preview.spec.mjs": "e2e",
   "frontend/test/api-client.test.mjs": "unit",
   "frontend/test/build.test.mjs": "integration",
   "frontend/test/gateway-routing-unit.test.mjs": "unit",
