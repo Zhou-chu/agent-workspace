@@ -28,3 +28,14 @@ WebSocket reconnection using Chromium. Run it locally after building and install
 the `e2e/` Playwright browser: `npm --prefix e2e test -- frontend-mock.spec.mjs`.
 The integrated Playwright IM job still exercises `human-im.spec.mjs` against a real
 local backend. The mock is not a deployment service or an authentication provider.
+
+## Read-only PR preview
+
+Run `npm run build:preview` inside `frontend/` to generate
+`preview-dist/`. The Vercel preview project uses that directory, which contains
+the normal UI wired to a read-only in-browser mock with synthetic messages.
+No backend, login credentials, real WebSocket, file upload or external network
+request is needed. Sending and mutating operations are denied. This does not
+replace the protocol-mock tests or real IM acceptance and cannot build for
+Vercel's production environment. The production frontend artifact remains
+`dist/`, with no mock assets.
