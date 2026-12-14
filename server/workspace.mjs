@@ -2,6 +2,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { openHosts } from './hosts.mjs';
 import { openArtifacts } from './artifacts.mjs';
+import { validateAttachment } from './im-attachment-metadata.mjs';
 import { openImContacts } from './im-contacts.mjs';
 import { openImGroups } from './im-groups.mjs';
 import { openSessionBindings } from './session-bindings.mjs';
@@ -22,20 +23,6 @@ const bool = v => typeof v === 'boolean' ? Number(v) : reject(400, 'Invalid enab
 const SESSION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const HUMAN_TOKEN = /^aw_human_[A-Za-z0-9_-]{43}$/;
 const OWNER_ID = 'owner';
-
-function validateAttachment(value) {
-  if (value === null) return null;
-  const {id,name,mime,kind,size,sha256} = value;
-  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id) ||
-      typeof name !== 'string' || !name.trim() || name.length > 255 ||
-      name === '.' || name === '..' || /[\/\\\x00-\x1f\x7f]/.test(name) ||
-      typeof mime !== 'string' || !/^[a-z0-9][a-z0-9._+-]{0,63}\/[a-z0-9][a-z0-9._+-]{0,63}$/.test(mime) ||
-      !['image','file','voice'].includes(kind) || (kind === 'image' && !mime.startsWith('image/')) ||
-      (kind === 'voice' && !mime.startsWith('audio/')) ||
-      !Number.isSafeInteger(size) || size < 1 ||
-      typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) reject(400,'Invalid attachment metadata');
-  return {id,name,mime,kind,size,sha256};
-}
 
 export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const db = new DatabaseSync(path);

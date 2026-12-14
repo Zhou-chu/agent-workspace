@@ -43,6 +43,7 @@
   "test/deploy-lifecycle.test.mjs": "integration",
   "test/download-presentation.test.mjs": "unit",
   "test/host-status-projection.test.mjs": "unit",
+  "test/im-attachment-metadata-unit.test.mjs": "unit",
   "test/im-contacts-unit.test.mjs": "unit",
   "test/im-group-http.test.mjs": "unit",
   "test/im-groups-unit.test.mjs": "unit",
