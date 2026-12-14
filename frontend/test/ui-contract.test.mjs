@@ -615,12 +615,15 @@ test('a text receipt must identify a saved message in the originating room',()=>
   assert.doesNotThrow(()=>requireTextSendReceipt({message:{id:'saved',roomId:'room-a'}},'room-a'));
 });
 
-test('attachment receipt matches both the enclosing conversation and selected media kind',()=>{
-  const receipt={message:{id:'file-1',roomId:'room-a',attachment:{kind:'file'}}};
-  assert.doesNotThrow(()=>requireAttachmentReceipt(receipt,'room-a','file'));
-  assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','image'),/附件的回执/);
-  assert.throws(()=>requireAttachmentReceipt(receipt,'room-b','file'),/消息回执/);
-  assert.throws(()=>requireAttachmentReceipt({message:{id:'text-1',roomId:'room-a'}},'room-a','file'),/附件的回执/);
+test('attachment receipt matches the conversation, media kind, filename and byte count',()=>{
+  const expected={name:'笔记.txt',size:22};
+  const receipt={message:{id:'file-1',roomId:'room-a',attachment:{kind:'file',...expected}}};
+  assert.doesNotThrow(()=>requireAttachmentReceipt(receipt,'room-a','file',expected));
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','image',expected),/附件的回执/);
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-b','file',expected),/消息回执/);
+  assert.throws(()=>requireAttachmentReceipt({message:{id:'text-1',roomId:'room-a'}},'room-a','file',expected),/附件的回执/);
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','file',{...expected,name:'同会话另一文件.txt'}),/附件的回执/);
+  assert.throws(()=>requireAttachmentReceipt(receipt,'room-a','file',{...expected,size:23}),/附件的回执/);
 });
 
 test('a retraction receipt must confirm the exact room, message and operation',()=>{

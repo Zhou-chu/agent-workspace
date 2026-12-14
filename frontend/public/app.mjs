@@ -705,7 +705,7 @@ async function chatPage(target, epoch) {
     const sendMedia=createAttachmentSender({
       current:()=>marker===state.epoch,
       nextRequestId:requestId,
-      upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind),
+      upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind,file),
       onPending:(id,name)=>attachmentRow(id,el('span',{},'正在发送：'+name)),
       onConfirmed:id=>{
         attachmentRows.get(id)?.remove();

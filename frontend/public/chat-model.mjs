@@ -22,9 +22,12 @@ export function requireRetractionReceipt(receipt, roomId, messageId) {
   }
 }
 
-export function requireAttachmentReceipt(receipt, roomId, kind) {
+export function requireAttachmentReceipt(receipt, roomId, kind, file) {
   requireTextSendReceipt(receipt, roomId);
-  if (receipt.message.attachment?.kind !== kind) throw new Error('服务未返回当前附件的回执');
+  const attachment = receipt.message.attachment;
+  if (attachment?.kind !== kind || attachment.name !== file.name || attachment.size !== file.size) {
+    throw new Error('服务未返回当前附件的回执');
+  }
 }
 
 export function beginDraftSend(draft, nextRequestId) {

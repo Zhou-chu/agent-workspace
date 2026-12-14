@@ -586,7 +586,7 @@ test('an expired attachment session returns to login without submitting the file
   }
 });
 
-for (const lostReceipt of ['network error', 'empty success']) {
+for (const lostReceipt of ['network error', 'empty success', 'unrelated attachment']) {
 test('retry after an attachment '+lostReceipt+' keeps one downloadable message', async () => {
   const {origin,ownerKey,stop}=await launch();
   let browser;
@@ -602,6 +602,10 @@ test('retry after an attachment '+lostReceipt+' keeps one downloadable message',
       upstreamStatuses.push(response.status());
       if(ids.length===1 && lostReceipt==='empty success') {
         await route.fulfill({response,json:{}});
+      } else if(ids.length===1 && lostReceipt==='unrelated attachment') {
+        const json=await response.json();
+        json.message.attachment.name='同会话另一文件.txt';
+        await route.fulfill({response,json});
       } else if(ids.length===1) {
         await response.dispose();
         await route.abort('failed');
