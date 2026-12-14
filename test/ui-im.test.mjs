@@ -49,7 +49,7 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   substitute('localStorage',dom.window.localStorage);
   substitute('setInterval',()=>0);
   substitute('WebSocket',TestSocket);
-  let microphoneAllowed=false, recordingSupported=true;
+  let microphoneAllowed=false, recordingSupported=true, stopFails=false;
   let tracksStopped=0;
   let recordedBytes=new Uint8Array([0x1a,0x45,0xdf,0xa3,0x00]);
   const mockStream={getTracks:()=>[{stop(){tracksStopped++;}}]};
@@ -58,6 +58,7 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
     constructor(stream,options){super();assert.equal(stream,mockStream);assert.equal(options.mimeType,'audio/webm');this.state='inactive';}
     start(){this.state='recording';}
     stop(){
+      if(stopFails) throw new Error('Browser stopped responding to the recorder');
       this.state='inactive';
       const dataEvent=new Event('dataavailable');
       Object.defineProperty(dataEvent,'data',{value:new Blob([recordedBytes],{type:'audio/webm'})});
@@ -157,18 +158,27 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   await waitFor(()=>text().includes('此浏览器或连接不支持语音录制。'),'unsupported browser feedback');
   recordingSupported=true;
   microphoneAllowed=true;
+  stopFails=true;
+  await click('录制语音');
+  await waitFor(()=>text().includes('正在录音'),'recording before stop failure');
+  const uploadsBeforeVoice=uploads.length;
+  await click('停止并发送语音');
+  await waitFor(()=>text().includes('录音未完成。'),'stop failure feedback');
+  assert.equal(tracksStopped,1);
+  assert.equal(uploads.length,uploadsBeforeVoice);
+  stopFails=false;
   await click('录制语音');
   await waitFor(()=>text().includes('正在录音'),'recording indicator');
   await click('停止并发送语音');
   const audio=await waitFor(()=>doc.querySelector('audio[aria-label="语音消息"]'),'voice message player');
-  assert.equal(tracksStopped,1);
+  assert.equal(tracksStopped,2);
   assert.deepEqual(new Uint8Array(await (await nativeFetch(audio.src,{headers:{Cookie:cookie}})).arrayBuffer()),recordedBytes);
   recordedBytes=new Uint8Array();
   await click('录制语音');
   await waitFor(()=>named('button','停止并发送语音'),'empty recording started');
   await click('停止并发送语音');
   await waitFor(()=>text().includes('录音太短，请重试。'),'empty recording feedback');
-  assert.equal(tracksStopped,2);
+  assert.equal(tracksStopped,3);
   assert.equal(objects.size,1);
   await click('设置');
   await click('退出登录');

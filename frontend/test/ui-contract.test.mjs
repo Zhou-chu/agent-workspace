@@ -265,14 +265,14 @@ test('an unchanged retry keeps its identity and a stale receipt cannot clear a l
 });
 
 
-function voiceFixture(start = () => {}) {
+function voiceFixture(start = () => {}, stop = () => {}) {
   const subscribers = new Map();
   const dispatch = (type, event) => subscribers.get(type)?.(event);
   const recorder = {
     state: 'inactive',
     addEventListener(type, handler) { subscribers.set(type, handler); },
     start() { start(); this.state = 'recording'; },
-    stop() { this.state = 'inactive'; dispatch('stop'); },
+    stop() { stop(); this.state = 'inactive'; dispatch('stop'); },
   };
   const events = [];
   let timer;
@@ -304,6 +304,18 @@ test('voice error or navigation never publishes buffered audio when stop follows
     else handle.cancel();
     f.dispatch('stop');
     assert.deepEqual(f.events, [120000,['timer-cleared',1],'track-stopped',...(action === 'error'?['error']:[])]);
+  }
+});
+
+test('a browser error while stopping voice releases the microphone and never publishes partial audio', () => {
+  for (const action of ['stop','timeout','cancel']) {
+    const f = voiceFixture(undefined, () => { throw Error('recorder could not stop'); });
+    const handle = f.capture();
+    f.dispatch('dataavailable',{data:{size:4}});
+    assert.doesNotThrow(() => action === 'timeout' ? f.timeout() : handle[action]());
+    f.dispatch('stop');
+    handle.stop();
+    assert.deepEqual(f.events, [120000,['timer-cleared',1],'track-stopped',...(action==='cancel'?[]:['error'])]);
   }
 });
 

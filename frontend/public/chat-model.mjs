@@ -225,15 +225,18 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
     for (const track of stream.getTracks()) track.stop();
     return true;
   };
+  const fail = () => { if (release()) onError(); };
+  const stopRecorder = () => {
+    if (recorder.state !== 'inactive') recorder.stop();
+  };
   const stop = () => {
-    if (recorder.state === 'recording') recorder.stop();
+    if (terminal) return;
+    try { stopRecorder(); } catch { fail(); }
   };
   recorder.addEventListener('dataavailable', ({data}) => {
     if (!terminal && data.size) chunks.push(data);
   });
-  recorder.addEventListener('error', () => {
-    if (release()) onError();
-  });
+  recorder.addEventListener('error', fail);
   recorder.addEventListener('stop', () => {
     if (release()) onReady(chunks);
   });
@@ -247,7 +250,9 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
   return {
     stop,
     cancel() {
-      if (release()) stop();
+      if (!release()) return;
+      // Track release is final even when the discarded recorder cannot stop.
+      try { stopRecorder(); } catch { /* Cancellation must not report or publish audio. */ }
     },
   };
 }
