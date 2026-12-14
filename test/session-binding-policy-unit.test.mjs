@@ -5,7 +5,7 @@ import {openSessionBindings} from '../server/session-bindings.mjs';
 const owner={id:'owner'};
 const room={roomId:'room-a',agentId:'agent-a'};
 const request={...room,hostId:'desktop',harness:'codex',sessionId:'study-session',generation:2,expectedBindingId:null};
-function fixture({prior, latest, task, candidate, receipt}={}){
+function fixture({prior, latest, task, candidate, receipt, enrolled=true, member=true}={}){
   const writes=[];
   const checks=[];
   const db={
@@ -16,8 +16,8 @@ function fixture({prior, latest, task, candidate, receipt}={}){
           if(sql.includes('FROM session_route_receipts')) return receipt;
           if(sql.includes('JOIN workspace_hosts')) return candidate;
           if(sql.includes('FROM tasks')) return task;
-          if(sql.includes('FROM actors a')) return {id:'agent-a'};
-          if(sql.includes('FROM workspace_hosts')) return {id:'desktop'};
+          if(sql.includes('FROM actors a')) return member?{id:'agent-a'}:undefined;
+          if(sql.includes('FROM workspace_hosts')) return enrolled?{id:'desktop'}:undefined;
           if(sql.includes('ORDER BY generation')) return latest;
           if(sql.includes('WHERE room_id=? AND agent_id=?')) return prior;
           assert.fail('Unexpected session binding read');
@@ -74,4 +74,38 @@ test('the receipt distinguishes blocked from selected and never claims dispatch'
     const {bindings}=fixture({receipt:stored});
     assert.deepEqual(bindings.owner.receipt(owner,{...room,messageId:'message-a'}),expected);
   }
+});
+
+test('ordinary unready selections leave the current scope untouched with a specific reason',()=>{
+  const cases=[
+    [{member:false},{},404,'Owned room agent not found'],
+    [{enrolled:false},{},404,'Enrolled host not found'],
+    [{task:{status:'done'}},{taskId:'already-done'},400,'Task must be active and assigned to this room agent'],
+    [{latest:{id:'old',room_id:room.roomId,agent_id:room.agentId,generation:2,active:0}},{},409,'Native session generation or active scope conflicts'],
+    [{latest:{id:'active',room_id:room.roomId,agent_id:room.agentId,generation:1,active:1}},{},409,'Native session generation or active scope conflicts'],
+  ];
+  for(const [options,input,status,message] of cases){
+    const {bindings,writes}=fixture(options);
+    assert.throws(()=>bindings.owner.set(owner,{...request,...input}),{status,message});
+    assert.deepEqual(writes,[]);
+  }
+});
+
+test('retiring a binding requires its current identifier and returns the retired state',()=>{
+  const {bindings,writes}=fixture({prior:{id:'active',owner_id:owner.id}});
+  assert.throws(()=>bindings.owner.retire(owner,{...room,expectedBindingId:'old'}),{status:409});
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(bindings.owner.retire(owner,{...room,expectedBindingId:'active'}),{id:'active',status:'retired'});
+  assert.deepEqual(writes,[['UPDATE session_bindings SET active=0 WHERE id=?','active']]);
+  const absent=fixture();
+  assert.equal(absent.bindings.owner.inspect(owner,room),null);
+  assert.throws(()=>absent.bindings.owner.retire(owner,{...room,expectedBindingId:null}),{status:404});
+});
+
+test('session provider and generation must be valid before considering any replacement',()=>{
+  const {bindings,writes}=fixture();
+  for(const input of [{harness:'unknown'},{generation:0},{generation:1.5}]){
+    assert.throws(()=>bindings.owner.set(owner,{...request,...input}),{status:400,message:'Invalid native session identity'});
+  }
+  assert.deepEqual(writes,[]);
 });
