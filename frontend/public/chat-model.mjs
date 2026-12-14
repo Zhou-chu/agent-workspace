@@ -262,15 +262,15 @@ export function createAttachmentSender({current,nextRequestId,upload,onPending,o
   return async function send(file,kind,id) {
     if (!file || !current()) return;
     const attemptId=id ?? nextRequestId();
-    onPending();
+    onPending(attemptId,file.name);
     try {
       await upload(file,kind,attemptId);
-      if (current()) onConfirmed();
+      if (current()) onConfirmed(attemptId);
       await refresh();
     } catch (error) {
       if (!current()) return;
       if (error.status===401) return onExpired();
-      onUnconfirmed(error,()=>send(file,kind,attemptId));
+      onUnconfirmed(error,()=>send(file,kind,attemptId),attemptId,file.name);
     }
   };
 }

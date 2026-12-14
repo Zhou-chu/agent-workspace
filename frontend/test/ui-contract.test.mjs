@@ -397,6 +397,30 @@ test('retry reuses the same attachment bytes, kind and request identity', async(
   await h.send(file,'file');
   assert.deepEqual(calls.at(-1),[file,'file','2']);
 });
+test('a newer successful upload does not remove the retry for another attachment', async()=>{
+  const statuses=new Map(), jobs=new Map();
+  let sequence=0;
+  const send=createAttachmentSender({
+    current:()=>true,nextRequestId:()=>String(++sequence),
+    upload:(_file,_kind,id)=>new Promise((resolve,reject)=>jobs.set(id,{resolve,reject})),
+    onPending:id=>statuses.set(id,'sending'),
+    onConfirmed:id=>statuses.delete(id),refresh:()=>{},
+    onUnconfirmed:(_error,again,id)=>statuses.set(id,again),
+  });
+  const first=send({name:'first.png'},'image');
+  const second=send({name:'second.txt'},'file');
+  jobs.get('1').reject(Error('receipt missing'));
+  await first;
+  jobs.get('2').resolve();
+  await second;
+  assert.equal(typeof statuses.get('1'),'function');
+  assert.equal(statuses.has('2'),false);
+  const retry=statuses.get('1')();
+  jobs.get('1').resolve();
+  await retry;
+  assert.equal(statuses.size,0);
+});
+
 test('expired attachment authentication offers login rather than a retry', async()=>{
   const h=attachmentFixture(async()=>{throw Object.assign(Error('Expired'),{status:401});});
   await h.send({name:'notes.txt'},'file');

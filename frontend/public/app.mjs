@@ -690,18 +690,32 @@ async function chatPage(target, epoch) {
       }
     }
     const mediaStatus=notice('status');
+    const uploadStatuses=el('div',{'aria-live':'polite'});
+    const attachmentRows=new Map();
+    function attachmentRow(id,...content) {
+      let row=attachmentRows.get(id);
+      if(!row) {
+        row=el('div',{class:'row'});
+        attachmentRows.set(id,row);
+        uploadStatuses.append(row);
+      }
+      row.replaceChildren(...content);
+    }
     let recording;
     const sendMedia=createAttachmentSender({
       current:()=>marker===state.epoch,
       nextRequestId:requestId,
       upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind),
-      onPending:()=>{mediaStatus.textContent='正在发送…';},
-      onConfirmed:()=>{mediaStatus.textContent='';},
+      onPending:(id,name)=>attachmentRow(id,el('span',{},'正在发送：'+name)),
+      onConfirmed:id=>{
+        attachmentRows.get(id)?.remove();
+        attachmentRows.delete(id);
+      },
       refresh:()=>refresh(true,true),
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
-      onUnconfirmed:(error,again)=>mediaStatus.replaceChildren(
-        el('span',{},'未确认附件发送：'+error.message),
-        button('重试附件',again,{class:'subtle'})),
+      onUnconfirmed:(error,again,id,name)=>attachmentRow(id,
+        el('span',{},'未确认附件发送：'+name+'。'+error.message),
+        button('重试附件',again,{class:'subtle','aria-label':'重试附件：'+name})),
     });
     function mediaPicker(label,kind,accept) {
       const pick=el('input',{type:'file','aria-label':label,accept,
@@ -745,7 +759,7 @@ async function chatPage(target, epoch) {
           onReady:chunks=>{
             if(!reset()) return;
             const voice=new File(chunks,'语音消息.webm',{type:'audio/webm'});
-            if(voice.size) void sendMedia(voice,'voice');
+            if(voice.size) { mediaStatus.textContent=''; void sendMedia(voice,'voice'); }
             else mediaStatus.textContent='录音太短，请重试。';
           },
         });
@@ -761,7 +775,7 @@ async function chatPage(target, epoch) {
     },{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
       mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
-      mediaPicker('发送文件','file'),record,mediaStatus) : null;
+      mediaPicker('发送文件','file'),record,mediaStatus,uploadStatuses) : null;
     const form = el('form', { class: 'composer', onkeydown: event => {
       if (!choices.hidden && event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();

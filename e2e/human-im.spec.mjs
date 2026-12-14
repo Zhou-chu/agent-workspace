@@ -609,7 +609,15 @@ test('retry after an attachment '+lostReceipt+' keeps one downloadable message',
     });
     const bytes=Buffer.from('synthetic study notes for attachment retry');
     await page.getByLabel('发送文件',{exact:true}).setInputFiles({name:'复习笔记.txt',mimeType:'text/plain',buffer:bytes});
-    const retry=page.getByRole('button',{name:'重试附件',exact:true});
+    const retry=page.getByRole('button',{name:'重试附件：复习笔记.txt',exact:true});
+    const independent=lostReceipt==='network error';
+    await expect(retry).toBeVisible();
+    if(independent) {
+      await page.getByLabel('发送文件',{exact:true}).setInputFiles({
+        name:'独立附件.txt',mimeType:'text/plain',buffer:Buffer.from('another file'),
+      });
+      await expect(page.getByRole('link',{name:'下载 独立附件.txt',exact:true})).toBeVisible();
+    }
     await expect(retry).toBeVisible();
     // The first write can already be visible via WebSocket; wait for the retry HTTP receipt itself.
     const [receipt]=await Promise.all([
@@ -622,10 +630,11 @@ test('retry after an attachment '+lostReceipt+' keeps one downloadable message',
     const link=page.getByRole('link',{name:'下载 复习笔记.txt',exact:true});
     await expect(retry).toHaveCount(0);
     await expect(link).toHaveCount(1);
-    expect(ids).toHaveLength(2);
+    expect(ids).toHaveLength(independent?3:2);
     expect(ids[0]).toBeTruthy();
-    expect(ids[1]).toBe(ids[0]);
-    expect(upstreamStatuses).toEqual([201,201]);
+    expect(ids.at(-1)).toBe(ids[0]);
+    if(independent) expect(ids[1]).not.toBe(ids[0]);
+    expect(upstreamStatuses).toEqual(ids.map(()=>201));
     const response=await page.request.get(new URL(await link.getAttribute('href'),origin).href);
     expect(response.ok()).toBe(true);
     expect(await response.body()).toEqual(bytes);
