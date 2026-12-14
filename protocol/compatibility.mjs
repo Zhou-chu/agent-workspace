@@ -16,11 +16,15 @@ export function protocolEntries(api,schema){
 }
 
 const dataKeywords=new Set(['example','examples','default','const','enum']);
+const schemaMaps=new Set(['properties','patternProperties','dependentSchemas','$defs','definitions','schemas']);
 function* references(value){
   if(value===null||typeof value!=='object')return;
   for(const [key,child] of Object.entries(value)){
     if(key==='$ref')yield child;
-    else if(!dataKeywords.has(key))yield* references(child);
+    // Members of a schema map are application names, not schema keywords.
+    else if(schemaMaps.has(key)&&child&&typeof child==='object'){
+      for(const member of Object.values(child))yield* references(member);
+    }else if(!dataKeywords.has(key))yield* references(child);
   }
 }
 function resolvesReference(ref,root,schema){

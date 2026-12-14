@@ -73,3 +73,32 @@ test('additive shared definitions must resolve their nested schema links',()=>{
   s.$defs.UndeclaredItem={type:'string'};
   assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[]);
 });
+
+test('checks schema-valued fields even when their application names are schema keywords',()=>{
+  const s=schema();
+  s.$defs.ProjectSummary={type:'object',properties:{
+    examples:{$ref:'#/$defs/ProjectExamples'},
+    $ref:{$ref:'#/$defs/ProjectReference'},
+    metadata:{type:'object',default:{$ref:'literal sample payload'}},
+  }};
+  assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[
+    {entry:'schema:ProjectSummary',reason:'unresolved schema reference: #/$defs/ProjectExamples'},
+    {entry:'schema:ProjectSummary',reason:'unresolved schema reference: #/$defs/ProjectReference'},
+  ]);
+  s.$defs.ProjectExamples={type:'array',items:{type:'string'}};
+  s.$defs.ProjectReference={type:'string'};
+  assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[]);
+});
+
+test('resolves escaped local pointers while rejecting unknown and unsupported reference forms',()=>{
+  const s=schema();
+  s.$defs['Project/Label~2026']={type:'string'};
+  s.$defs.ProjectLabel={$ref:'#/$defs/Project~1Label~02026'};
+  assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[]);
+  for(const ref of ['#/$defs/Project~2Label','#/$defs/%ZZ','https://example.invalid/schemas.json#/$defs/Label']){
+    s.$defs.ProjectLabel.$ref=ref;
+    assert.deepEqual(checkCompatibility(baseline,api(),s).violations,[
+      {entry:'schema:ProjectLabel',reason:'unresolved schema reference: '+ref},
+    ]);
+  }
+});
