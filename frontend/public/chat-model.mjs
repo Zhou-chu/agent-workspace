@@ -6,6 +6,14 @@ export function createChatPayload({ body, mentions = [], replyTo, taskRef }, cli
   return value;
 }
 
+// Do not clear a draft until the message endpoint confirms this conversation.
+export function requireTextSendReceipt(receipt, roomId) {
+  const message = receipt?.message;
+  if (typeof message?.id !== 'string' || !message.id.trim() || message.roomId !== roomId) {
+    throw new Error('服务未返回当前会话的消息回执');
+  }
+}
+
 export function beginDraftSend(draft, nextRequestId) {
   const payload = createChatPayload(draft, '');
   const signature = JSON.stringify(payload);

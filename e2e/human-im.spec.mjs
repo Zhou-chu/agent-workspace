@@ -686,3 +686,36 @@ test('a scalar retraction receipt is shown as unconfirmed, and the user can retr
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('a lost text send receipt preserves the draft and a real retry does not duplicate the message', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const body='回执丢失后重试的合成消息';
+    const input=page.getByLabel('消息正文');
+    const ids=[];
+    await page.route('**/api/rooms/*/messages',async route=>{
+      if(route.request().method()!=='POST') return route.continue();
+      ids.push(route.request().postDataJSON().clientRequestId);
+      if(ids.length!==1) return route.continue();
+      const result=await route.fetch();
+      expect(result.ok()).toBeTruthy();
+      await route.fulfill({response:result,json:{}});
+    });
+    await input.fill(body);
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await expect(page.getByText(/未确认发送：/)).toBeVisible();
+    await expect(input).toHaveValue(body);
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.message .body').getByText(body,{exact:true})).toHaveCount(1);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});

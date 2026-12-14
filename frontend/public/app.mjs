@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -773,7 +773,7 @@ async function chatPage(target, epoch) {
       catch (error) { info.textContent = error.message; return; }
       submit.disabled = true;
       try {
-        await post(path, attempt.payload);
+        requireTextSendReceipt(await post(path, attempt.payload), room.id);
         // Persist the receipt against the originating draft, not the lifespan of
         // the composer that submitted it. Removed rooms and sessions own no draft.
         if (drafts.get(viewKey) !== draft) return;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -570,3 +570,11 @@ for(const failure of ['older','hidden','expired']) {
     assert.deepEqual(sent,['10']);
   });
 }
+
+test('a text receipt must identify a saved message in the originating room',()=>{
+  for(const response of [null, {}, [], {message:{id:' ',roomId:'room-a'}},
+    {message:{id:12,roomId:'room-a'}}, {message:{id:'saved',roomId:'room-b'}}]) {
+    assert.throws(()=>requireTextSendReceipt(response,'room-a'),/服务未返回当前会话的消息回执/);
+  }
+  assert.doesNotThrow(()=>requireTextSendReceipt({message:{id:'saved',roomId:'room-a'}},'room-a'));
+});
