@@ -24,12 +24,12 @@ const apiSegments=/^\/api(?:\/[a-z0-9-]{1,80})*$/i;
 const pathOf=req=>req.url?.startsWith('/')&&!req.url.startsWith('//')?req.url.split('?',1)[0]:null;
 const hop=new Set(['connection','upgrade','keep-alive','proxy-authenticate','proxy-authorization','proxy-connection','te','trailer','transfer-encoding']);
 
-function endToEnd(headers) {
+export function endToEnd(headers) {
   const connection=new Set((headers.connection??'').toLowerCase().split(',').map(value=>value.trim()));
   return Object.fromEntries(Object.entries(headers).filter(([key])=>!hop.has(key)&&!connection.has(key)));
 }
 
-function backendAddress(value) {
+export function backendAddress(value) {
   const url=URL.parse(value??'');
   if (!url || url.origin!==value || url.protocol!=='http:' || !['127.0.0.1','[::1]'].includes(url.hostname) || !url.port) {
     throw new Error('AGENTCHAT_BACKEND_ORIGIN must be an explicit loopback HTTP origin and port, e.g. http://127.0.0.1:4319');
@@ -37,7 +37,7 @@ function backendAddress(value) {
   return {hostname:url.hostname==='[::1]'?'::1':'127.0.0.1',port:Number(url.port)};
 }
 
-function apiTarget(raw,path) {
+export function apiTarget(raw,path) {
   // The destination is fixed at startup. Only simple route components and
   // individually encoded query names/values may enter its request target.
   if(!apiSegments.test(path)) return null;
