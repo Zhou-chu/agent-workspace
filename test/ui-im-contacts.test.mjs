@@ -58,7 +58,11 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     method,headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(data?{'Content-Type':'application/json'}:{})},
     body:data?JSON.stringify(data):undefined,
   });
+  let releaseSearch;
   substitute('fetch',async (path,options)=>{
+    if(path.startsWith('/api/contacts/search?')&&releaseSearch===undefined) {
+      await new Promise(resolve=>{releaseSearch=resolve;});
+    }
     if(path.endsWith('/read')) {
       const {cursor}=JSON.parse(options.body);
       observedReads.push(cursor);
@@ -113,6 +117,15 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   assert.equal(contacts.getAttribute('aria-expanded'),'true');
   const query=await until(()=>doc.querySelector('input[type=search]'),'search field');
   query.value='Bob';
+  event(query.form,'submit');
+  await until(()=>releaseSearch,'initial contact lookup in flight');
+  query.value='Someone else';
+  event(query,'input');
+  releaseSearch();
+  await until(()=>!buttonNamed('搜索').disabled,'stale lookup returned');
+  assert.equal(buttonNamed('发起好友申请'),undefined);
+  query.value='Bob';
+  event(query,'input');
   event(query.form,'submit');
   await click('发起好友申请');
   await until(()=>doc.body.textContent.includes('已发出好友申请。'),'outgoing receipt');

@@ -264,6 +264,13 @@ function contactsPanel(active, openDirect) {
     if(opened()){query.focus();void refresh();}
   },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
   function close() {panel.hidden=true;toggle.setAttribute('aria-expanded','false');serial++;}
+  query.addEventListener('input',()=>{
+    if(!search||query.value.trim()===search) return;
+    search=undefined;
+    serial++;
+    results.replaceChildren();
+    info.textContent='';
+  });
   panel.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.stopPropagation();close();toggle.focus();}
   });
