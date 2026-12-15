@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -674,4 +674,36 @@ test('room refresh does not issue reads or publish results after leaving the vie
   await pending;
   assert.equal(calls,1);
   assert.deepEqual(seen,[]);
+});
+
+test('reconnect after group removal returns mobile users to the list and clears the obsolete preference', () => {
+  const old={id:'old/group',managed:true}, next={id:'general'}, other={id:'other',managed:true};
+  const state={rooms:[old,next,other],roomId:old.id,thread:{id:'thread'},mobile:true};
+  const purged=[];
+  const saved=[];
+  const options={purge:id=>purged.push(id),save:id=>saved.push(id)};
+  assert.equal(applyRoomSnapshot(state,[next,other],options),true);
+  assert.deepEqual(state,{rooms:[next,other],roomId:'general',thread:null,mobile:false});
+  assert.deepEqual(purged,[old.id]);
+  assert.deepEqual(saved,['general']);
+});
+
+test('an ordinary room refresh keeps the open thread and mobile conversation', () => {
+  const current={id:'direct'};
+  const state={rooms:[current],roomId:current.id,thread:{id:'thread'},mobile:true};
+  const update={...current,unread:3};
+  const unexpected=()=>assert.fail('current conversation must not be reset');
+  assert.equal(applyRoomSnapshot(state,[update],{purge:unexpected,save:unexpected}),false);
+  assert.deepEqual(state,{rooms:[update],roomId:current.id,thread:{id:'thread'},mobile:true});
+});
+
+test('an empty room snapshot clears selection without persisting a stale room', () => {
+  const state={rooms:[{id:'group',managed:true}],roomId:'group',thread:null,mobile:true};
+  let preferred='group';
+  const purged=[];
+  assert.equal(applyRoomSnapshot(state,[],{purge:id=>purged.push(id),save:id=>{preferred=id;}}),true);
+  assert.equal(state.roomId,null);
+  assert.equal(state.mobile,false);
+  assert.equal(preferred,'');
+  assert.deepEqual(purged,['group']);
 });

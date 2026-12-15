@@ -321,3 +321,18 @@ export function createChatEventHandler(state, discardCachedGroup) {
     }
   };
 }
+
+/** Reconcile the authorized room list after a refresh or reconnect. */
+export function applyRoomSnapshot(state, next, {purge,save}) {
+  const ids=new Set(next.map(room=>room.id));
+  for(const room of state.rooms) {
+    if(room.managed===true&&!ids.has(room.id)) purge(room.id);
+  }
+  state.rooms=next;
+  if(ids.has(state.roomId)) return false;
+  state.roomId=chooseRoom(next,null);
+  state.thread=null;
+  state.mobile=false;
+  save(state.roomId ?? '');
+  return true;
+}

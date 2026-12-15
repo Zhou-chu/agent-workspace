@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -344,12 +344,7 @@ async function chatPage(target, epoch) {
     load:async()=>(await api('/api/rooms')).rooms,
     apply:next=>{
       if(JSON.stringify(next)===JSON.stringify(state.rooms)) return;
-      const nextIds=new Set(next.map(room=>room.id));
-      for(const room of state.rooms) if(room.managed===true&&!nextIds.has(room.id)) purgeRoomView(room.id);
-      state.rooms=next;
-      if(!next.some(room=>room.id===state.roomId)) {
-        state.roomId=chooseRoom(next,null);
-        state.thread=null;
+      if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {
         openRoom();
       } else paintRooms();
     },
