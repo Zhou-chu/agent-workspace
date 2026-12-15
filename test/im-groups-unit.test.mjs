@@ -145,3 +145,36 @@ test('personal and manager invitation views project only the invite details need
   assert.deepEqual(groups.groupInvites(owner,roomId),expected);
   assert.deepEqual(writes,[]);
 });
+
+test('promoting and demoting a member record the new role without changing ownership',()=>{
+  for(const [role,action,admin] of [['member','promote',1],['admin','demote',0]]){
+    const {groups,writes}=withPorts({roles:{alice:'owner',bob:role}});
+    assert.deepEqual(groups.member(owner,roomId,member.id,action),{roomId,userId:member.id,withdrawn:[]});
+    assert.equal(writes.length,1);
+    assert.match(writes[0][0],/^UPDATE managed_group_members SET admin/);
+    assert.deepEqual(writes[0][1],[admin,roomId,member.id]);
+  }
+});
+
+test('rejected invitation stays out of the recipient inbox; repeated rejection does not write',()=>{
+  const {groups,writes}=withPorts();
+  const first=groups.decide(owner,roomId,invite.id,'reject');
+  assert.equal(first.invite.status,'rejected');
+  assert.equal(first.presented,false);
+  assert.deepEqual(writes[0][1],['rejected',0,invite.id]);
+  assert.deepEqual(groups.decide(owner,roomId,invite.id,'reject'),{...first,changed:false});
+  assert.equal(writes.length,1);
+});
+
+test('an administrator removing an ordinary member reports each withdrawn invitation',()=>{
+  const withdrawn=[{...invite,inviter_id:'bob',inviter_name:'Bob',invitee_id:'cara',invitee_name:'Cara',presented:0},
+    {...invite,id:'i2',inviter_id:'bob',inviter_name:'Bob',invitee_id:'dana',invitee_name:'Dana',presented:1}];
+  const {groups,writes}=withPorts({roles:{alice:'admin',bob:'member'},withdrawn});
+  const result=groups.member(owner,roomId,member.id,'remove');
+  assert.equal(result.roomId,roomId);
+  assert.equal(result.userId,member.id);
+  assert.deepEqual(result.withdrawn.map(row=>[row.id,row.userId,row.presented]),[['i1','cara',false],['i2','dana',true]]);
+  assert.deepEqual(writes.map(([sql])=>sql.split(' ').slice(0,3).join(' ')),
+    ['UPDATE group_invites SET','DELETE FROM managed_group_members','DELETE FROM human_room_reads']);
+  assert.ok(writes.every(([,args])=>args[0]===roomId&&args[1]===member.id));
+});
