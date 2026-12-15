@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -715,4 +715,16 @@ test('private chat only opens the direct conversation for the selected contact',
     {room:{...room,kind:'group'}},{room:{...room,peer:{id:'other'}}}]) {
     assert.throws(()=>requireDirectRoomReceipt(response,'alice'),/当前联系人的会话回执/);
   }
+});
+
+test('friendship confirmations use the returned identity and relationship',()=>{
+  const reply=(status,id='alice')=>({person:{id,status}});
+  assert.equal(contactReceiptNotice(reply('outgoing'),'alice','none'),'已发出好友申请。');
+  assert.equal(contactReceiptNotice(reply('incoming'),'alice','none'),'对方已向你发起好友申请。');
+  assert.equal(contactReceiptNotice(reply('friend'),'alice','none'),'对方已是你的好友。');
+  assert.equal(contactReceiptNotice(reply('friend'),'alice','incoming'),'已接受好友申请。');
+  for(const response of [undefined,reply('friend','other'),reply('outgoing'),reply('incoming')]) {
+    assert.throws(()=>contactReceiptNotice(response,'alice','incoming'),/当前联系人的好友回执/);
+  }
+  assert.throws(()=>contactReceiptNotice(reply('none'),'alice','none'),/当前联系人的好友回执/);
 });

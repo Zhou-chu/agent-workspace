@@ -330,7 +330,12 @@ test('humans confirm friendship, exchange private messages and catch up across u
     await expect(alice.getByRole('button',{name:'发消息',exact:true})).toHaveCount(0);
 
     await bob.getByRole('button',{name:'联系人',exact:true}).click();
-    await bob.getByRole('listitem').filter({hasText:'Alice'}).getByRole('button',{name:'接受好友申请',exact:true}).click();
+    const acceptFriend=bob.getByRole('listitem').filter({hasText:'Alice'}).getByRole('button',{name:'接受好友申请',exact:true});
+    await bob.route('**/api/contacts/accept', route=>route.fulfill({json:{person:{id:'other',status:'friend'}}}),{times:1});
+    await acceptFriend.click();
+    await expect(bob.getByRole('status').filter({hasText:'服务未返回当前联系人的好友回执'})).toBeVisible({timeout:2000});
+    await expect(acceptFriend).toBeEnabled();
+    await acceptFriend.click();
     await expect.poll(async () => (await alice.request.get(origin+'/api/contacts')).json()).toMatchObject({
       friends:[{name:'Bob'}],incoming:[],outgoing:[],
     });

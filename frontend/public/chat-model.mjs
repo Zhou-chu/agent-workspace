@@ -136,6 +136,18 @@ export function contactAction(status) {
   return null;
 }
 
+export function contactReceiptNotice(response, humanId, actionStatus) {
+  const person=response?.person;
+  const status=person?.status;
+  if(person?.id!==humanId||
+    (actionStatus==='incoming' ? status!=='friend' : !['outgoing','incoming','friend'].includes(status))) {
+    throw new Error('服务未返回当前联系人的好友回执');
+  }
+  if(status==='outgoing') return '已发出好友申请。';
+  if(status==='incoming') return '对方已向你发起好友申请。';
+  return actionStatus==='incoming' ? '已接受好友申请。' : '对方已是你的好友。';
+}
+
 export function requireDirectRoomReceipt(response, humanId) {
   const room=response?.room;
   if(room?.kind!=='direct'||room.peer?.id!==humanId||
