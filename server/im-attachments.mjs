@@ -28,9 +28,17 @@ async function readBounded(req) {
         rejectRead(Object.assign(new Error('Attachment is too large (10 MiB limit)'),{status:413}));
       } else chunks.push(chunk);
     });
-    req.on('error',rejectRead);
+    const fail=error=>{
+      if(stopped) return;
+      stopped=true;
+      chunks.length=0;
+      rejectRead(error);
+    };
+    req.on('error',fail);
+    req.once('close',()=>fail(Object.assign(new Error('Attachment upload interrupted'),{status:400})));
     req.on('end',()=>{
       if(stopped) return;
+      stopped=true;
       if(!size) rejectRead(Object.assign(new Error('Attachment is empty'),{status:400}));
       else resolve(Buffer.concat(chunks,size));
     });

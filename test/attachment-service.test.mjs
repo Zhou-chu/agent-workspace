@@ -195,3 +195,21 @@ test('a temporary metadata failure does not retract or delete the attachment',as
   await assert.rejects(service.retract(actor,'general','media-1'),error=>error===problem);
   assert.deepEqual(calls,[['lookup','alice','general','media-1']]);
 });
+
+test('closing an incomplete attachment never stores partial bytes or leaves the request pending',async()=>{
+  const {service,calls,blobs}=harness();
+  const req=new Readable({read(){}});
+  req.headers=request('笔记.txt','file','text/plain').headers;
+  const uploading=service.send(actor,'general',req);
+  req.emit('data',Buffer.from('first chunk only'));
+  req.destroy();
+  let timer;
+  try {
+    await assert.rejects(Promise.race([
+      uploading,
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('upload remained pending after close')),100);}),
+    ]),{status:400,message:'Attachment upload interrupted'});
+  } finally {clearTimeout(timer);}
+  assert.deepEqual(calls.map(([step])=>step),['member']);
+  assert.equal(blobs.size,0);
+});
