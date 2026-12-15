@@ -284,7 +284,13 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       const text=input.value.trim();
       if(!text) return;
       const sentRevision=announcementRevision;
-      void execute(send,()=>post(base+'/announcements',{text}),'已发布公告。',()=>{
+      void execute(send,async()=>{
+        const {announcement}=await post(base+'/announcements',{text})??{};
+        if(typeof announcement?.id!=='string'||!announcement.id.trim()||
+           announcement.authorId!==userId||announcement.text!==text) {
+          throw new Error('未确认群公告已发布，请刷新后核对。');
+        }
+      },'已发布公告。',()=>{
         if(announcementRevision!==sentRevision) return;
         announcementDraft='';
         const editor=panel.querySelector('[aria-label="群公告"] textarea');

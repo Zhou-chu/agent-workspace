@@ -78,9 +78,10 @@ test('an announcement receipt never erases text typed for the next announcement'
     },
     post(path,{text}) {
       assert.equal(path,'/api/im/groups/g1/announcements');
-      return new Promise(resolve=>sendRequests.push({text,complete(){
+      return new Promise(resolve=>sendRequests.push({text,complete(wrongText){
+        if(wrongText) return resolve({announcement:{id:'different',authorId:'owner',text:wrongText,createdAt:'2026-12-12T00:00:00Z'}});
         announcements.unshift({id:'a'+announcements.length,authorId:'owner',text,createdAt:'2026-12-12T00:00:00Z'});
-        resolve({});
+        resolve({announcement:announcements[0]});
       }}));
     }};
   const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
@@ -99,6 +100,11 @@ test('an announcement receipt never erases text typed for the next announcement'
   sendRequests[1].complete();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(field().value,'');
+  edit('应该保留的草稿');submit();
+  sendRequests[2].complete('不同的公告');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(field().value,'应该保留的草稿');
+  assert.match(panel.textContent,/未确认群公告/);
 });
 
 test('a wrong invite receipt does not open a room, and a confirmed decision cannot be repeated',async t=>{
@@ -172,7 +178,7 @@ test('a published announcement remains confirmed when refreshing the group fails
       assert.equal(path,'/api/im/groups/g1/announcements');
       assert.deepEqual(data,{text:'今天集合'});
       writes++;failRead=true;
-      return {};
+      return {announcement:{id:'a1',authorId:'owner',text:'今天集合'}};
     }};
   const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
   doc.body.append(panel);panel.hidden=false;await refresh();
