@@ -87,3 +87,39 @@ test('a late read acknowledgement does not rewind the saved unread position',()=
   assert.deepEqual(contacts.markRead(alice,'study','0'),{roomId:'study',cursor:'5',unread:0,advanced:false});
   assert.equal(operations.filter(([sql])=>sql.startsWith('INSERT INTO human_room_reads')).length,1);
 });
+
+test('directory results preserve incoming, outgoing and accepted identities even if display names match',()=>{
+  const {contacts}=fixture({search:[
+    {id:'bob',name:'小周',requester:'bob',accepted_at:null},
+    {id:'chen',name:'小周',requester:'alice',accepted_at:null},
+    {id:'dana',name:'小周',requester:'dana',accepted_at:time},
+  ]});
+  assert.deepEqual(contacts.search(alice,'小周'),[
+    {id:'bob',name:'小周',status:'incoming'},
+    {id:'chen',name:'小周',status:'outgoing'},
+    {id:'dana',name:'小周',status:'friend'},
+  ]);
+});
+
+test('a pending friendship does not create a chat before the recipient confirms',()=>{
+  const {contacts,operations}=fixture();
+  assert.throws(()=>contacts.accept(alice,bob.id),{status:409});
+  assert.equal(contacts.request(alice,bob.id).status,'outgoing');
+  assert.equal(contacts.request(alice,bob.id).changed,false);
+  assert.throws(()=>contacts.accept(alice,bob.id),{status:409});
+  assert.throws(()=>contacts.openDirect(alice,bob.id),{status:404});
+  assert.equal(operations.some(([query])=>query.startsWith('INSERT INTO rooms')),false);
+  assert.equal(contacts.accept(bob,alice.id).changed,true);
+  const room=contacts.openDirect(alice,bob.id);
+  assert.equal(contacts.visible(alice.id,room.id),true);
+  assert.equal(contacts.visible(bob.id,room.id),true);
+});
+
+test('marks no additional messages when repeating the same read position',()=>{
+  const {contacts,operations}=fixture();
+  assert.deepEqual(contacts.markRead(alice,'study','0'),{roomId:'study',cursor:'0',unread:2,advanced:false});
+  assert.throws(()=>contacts.markRead(alice,'study','6'),{status:400});
+  assert.equal(contacts.markRead(alice,'study','5').advanced,true);
+  assert.deepEqual(contacts.markRead(alice,'study','5'),{roomId:'study',cursor:'5',unread:0,advanced:false});
+  assert.equal(operations.filter(([step])=>step.startsWith('INSERT INTO human_room_reads')).length,1);
+});
