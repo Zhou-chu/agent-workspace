@@ -335,7 +335,12 @@ test('humans confirm friendship, exchange private messages and catch up across u
       friends:[{name:'Bob'}],incoming:[],outgoing:[],
     });
 
-    await bob.getByRole('listitem').filter({hasText:'Alice'}).getByRole('button',{name:'发消息',exact:true}).click();
+    const directButton=bob.getByRole('listitem').filter({hasText:'Alice'}).getByRole('button',{name:'发消息',exact:true});
+    await bob.route('**/api/direct', route=>route.fulfill({json:{room:{id:'dm-wrong',kind:'direct',name:'Wrong',peer:{id:'other'}}}}),{times:1});
+    await directButton.click();
+    await expect(bob.getByRole('status').filter({hasText:'服务未返回当前联系人的会话回执'})).toBeVisible({timeout:2000});
+    await expect(bob.getByRole('heading',{name:'Wrong',exact:true})).toHaveCount(0);
+    await directButton.click();
     await expect(bob.getByRole('heading',{name:'Alice',exact:true})).toBeVisible();
     const visibleRooms = async page => (await page.request.get(origin+'/api/rooms')).json().then(data=>data.rooms);
     const bobRooms = await visibleRooms(bob);

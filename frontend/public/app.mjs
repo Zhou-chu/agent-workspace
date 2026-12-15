@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, requireDirectRoomReceipt, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -218,7 +218,7 @@ function contactsPanel(active, openDirect) {
         try {
           const response=await post(action.path,{humanId:person.id});
           if(!opened()) return;
-          if(response.room) {openDirect(response.room);return;}
+          if(status==='friend') {openDirect(requireDirectRoomReceipt(response,person.id));return;}
           info.textContent=status==='incoming'?'已接受好友申请。':'已发出好友申请。';
           await refresh();
         } catch(error) {report(error);}

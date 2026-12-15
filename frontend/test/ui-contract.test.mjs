@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -706,4 +706,13 @@ test('an empty room snapshot clears selection without persisting a stale room', 
   assert.equal(state.mobile,false);
   assert.equal(preferred,'');
   assert.deepEqual(purged,['group']);
+});
+
+test('private chat only opens the direct conversation for the selected contact',()=>{
+  const room={id:'dm-correct',kind:'direct',peer:{id:'alice'}};
+  assert.equal(requireDirectRoomReceipt({room},'alice'),room);
+  for (const response of [undefined,{}, {room:{...room,id:' '}}, {room:{...room,id:null}},
+    {room:{...room,kind:'group'}},{room:{...room,peer:{id:'other'}}}]) {
+    assert.throws(()=>requireDirectRoomReceipt(response,'alice'),/当前联系人的会话回执/);
+  }
 });

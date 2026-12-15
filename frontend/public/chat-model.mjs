@@ -136,6 +136,15 @@ export function contactAction(status) {
   return null;
 }
 
+export function requireDirectRoomReceipt(response, humanId) {
+  const room=response?.room;
+  if(room?.kind!=='direct'||room.peer?.id!==humanId||
+      typeof room.id!=='string'||!room.id.trim()) {
+    throw new Error('服务未返回当前联系人的会话回执');
+  }
+  return room;
+}
+
 const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function humanTime(value) {
   const date = new Date(value);
