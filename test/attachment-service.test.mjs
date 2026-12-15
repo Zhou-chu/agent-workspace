@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {attachmentService} from '../server/im-attachments.mjs';
 
 const actor={id:'alice'};
-function harness({send, remove}={}) {
+function harness({send, remove, attachmentError}={}) {
   const calls=[];
   const blobs=new Map();
   const store={
@@ -16,6 +16,7 @@ function harness({send, remove}={}) {
     },
     getMessageAttachment(user,room,id) {
       calls.push(['lookup',user.id,room,id]);
+      if(attachmentError) throw attachmentError;
       return {id:'stored',name:'notes.txt',size:2,sha256:createHash('sha256').update('ok').digest('hex')};
     },
     retractMessage(user,room,id) {
@@ -156,4 +157,41 @@ test('oversized ordinary uploads are rejected before a message or object is stor
     assert.deepEqual(h.calls.map(([step])=>step),['member']);
     assert.equal(h.blobs.size,0);
   }
+});
+
+test('an ordinary file at the exact attachment limit is stored intact',async()=>{
+  const {service,blobs}=harness();
+  const bytes=Buffer.alloc(10*1024*1024,1);
+  const req=request('会议资料.zip','file','application/zip',bytes);
+  req.headers['content-length']=String(bytes.length);
+  const {attachment}=await service.send(actor,'general',req);
+  assert.equal(attachment.size,bytes.length);
+  assert.equal(attachment.sha256,createHash('sha256').update(bytes).digest('hex'));
+  assert.deepEqual(blobs.get(attachment.id),bytes);
+});
+
+test('unsupported camera and microphone formats leave no object or message',async()=>{
+  for(const [name,kind,type,bytes] of [
+    ['照片.heic','image','image/heic',Buffer.from('camera file')],
+    ['扫描.webp','image','image/webp',Buffer.from('RIFF0000WAVE')],
+    ['录音.m4a','voice','audio/mp4',Buffer.from('recording')],
+  ]){
+    const {service,calls,blobs}=harness();
+    await assert.rejects(service.send(actor,'general',request(name,kind,type,bytes)),{status:415});
+    assert.deepEqual(calls,[['member','alice','general']]);
+    assert.equal(blobs.size,0);
+  }
+});
+
+test('text-only retraction writes the message state without touching media storage',async()=>{
+  const {service,calls}=harness({attachmentError:Object.assign(Error('no attachment'),{status:404})});
+  assert.deepEqual(await service.retract(actor,'general','text-1'),{id:'text-1',retracted:true});
+  assert.deepEqual(calls,[['lookup','alice','general','text-1'],['retract','alice','general','text-1']]);
+});
+
+test('a temporary metadata failure does not retract or delete the attachment',async()=>{
+  const problem=Object.assign(Error('synthetic metadata outage'),{status:503});
+  const {service,calls}=harness({attachmentError:problem});
+  await assert.rejects(service.retract(actor,'general','media-1'),error=>error===problem);
+  assert.deepEqual(calls,[['lookup','alice','general','media-1']]);
 });
