@@ -58,3 +58,11 @@ test('enforces bounded byte-oriented payloads and accepts only opaque keys', asy
   const smallerReader = storage.createLocalStorage({ directory, maxBytes: 3 });
   await assert.rejects(smallerReader.get(key), { code: 'OBJECT_TOO_LARGE' });
 });
+
+test('a zero-byte object is distinct from a missing object',async t=>{
+  const {objects}=await open(t);
+  const key=randomUUID();
+  assert.equal(await objects.get(key),null);
+  assert.deepEqual(await objects.put(key,Buffer.alloc(0)),{size:0});
+  assert.deepEqual(await objects.get(key),Buffer.alloc(0));
+});
