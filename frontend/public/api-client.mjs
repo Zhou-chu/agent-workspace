@@ -12,7 +12,7 @@ export function readRealtimeEvent(data) {
   let event;
   try { event=JSON.parse(data); } catch { return null; }
   if(directoryEvents.has(event?.type)) return {type:event.type};
-  if(roomEvents.has(event?.type)&&typeof event.roomId==='string') return {type:event.type,roomId:event.roomId};
+  if(roomEvents.has(event?.type)&&typeof event.roomId==='string'&&event.roomId.trim().length>0) return {type:event.type,roomId:event.roomId};
   return null;
 }
 

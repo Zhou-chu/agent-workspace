@@ -66,7 +66,9 @@ test('errors preserve login status and never automatically repeat an uncertain s
 test('realtime accepts five published notifications and ignores other frames without syncing',()=>{
   for(const type of ['room.changed','read.changed','group-membership.changed']) {
     assert.deepEqual(readRealtimeEvent(JSON.stringify({type,roomId:'general'})),{type,roomId:'general'});
-    assert.equal(readRealtimeEvent(JSON.stringify({type})),null);
+    for(const roomId of [undefined, null, 1, '', '   ']) {
+      assert.equal(readRealtimeEvent(JSON.stringify({type,roomId})),null);
+    }
   }
   for(const type of ['contacts.changed','group-invites.changed']) {
     assert.deepEqual(readRealtimeEvent(JSON.stringify({type})),{type});
@@ -209,4 +211,31 @@ test('a successful HTTP status cannot turn a JSON scalar into a mutation receipt
     const {api}=createApiClient({fetchImpl:async()=>Response.json(value)});
     assert.deepEqual(await api('/api/rooms'),value);
   }
+});
+
+test('repeated WebSocket constructor failures cap the retry delay and stop retires the retry', async () => {
+  const {createImConnection}=await import('../public/api-client.mjs');
+  let attempts=0, retry;
+  const connection=createImConnection({
+    location:'https://example.test/chat',
+    connect(){attempts++; throw new Error('temporarily offline');},
+    schedule(run,delay){retry={run,delay}; return attempts;},
+    cancel(){retry=undefined;},
+    onOpen:assert.fail,
+    onEvent:assert.fail,
+  });
+  connection.start();
+  for(const delay of [200,400,800,1600,3000]){
+    assert.equal(retry.delay,delay);
+    retry.run();
+  }
+  assert.equal(retry.delay,3000);
+  const retired=retry.run;
+  connection.stop();
+  assert.equal(retry,undefined);
+  retired();
+  assert.equal(attempts,6);
+  connection.start();
+  assert.equal(retry.delay,200);
+  connection.stop();
 });
