@@ -710,6 +710,10 @@ async function chatPage(target, epoch) {
         attachmentRows.delete(id);
       },
       refresh:()=>refresh(true,true),
+      onRefreshError:()=>{
+        info.dataset.error='refresh';
+        info.textContent='附件已发送，但消息列表未刷新。';
+      },
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
       onUnconfirmed:(error,again,id,name)=>attachmentRow(id,
         el('span',{},'未确认附件发送：'+name+'。'+error.message),

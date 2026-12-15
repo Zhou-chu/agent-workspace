@@ -354,19 +354,27 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
 }
 
 // Bind a visible attempt to its original file and id even if the receipt is lost.
-export function createAttachmentSender({current,nextRequestId,upload,onPending,onConfirmed,refresh,onExpired,onUnconfirmed}) {
+export function createAttachmentSender({current,nextRequestId,upload,onPending,onConfirmed,refresh,onExpired,onUnconfirmed,onRefreshError}) {
   return async function send(file,kind,id) {
     if (!file || !current()) return;
     const attemptId=id ?? nextRequestId();
     onPending(attemptId,file.name);
     try {
       await upload(file,kind,attemptId);
-      if (current()) onConfirmed(attemptId);
-      await refresh();
     } catch (error) {
       if (!current()) return;
-      if (error.status===401) return onExpired();
+      if (error?.status===401) return onExpired();
       onUnconfirmed(error,()=>send(file,kind,attemptId),attemptId,file.name);
+      return;
+    }
+    if (!current()) return;
+    onConfirmed(attemptId);
+    // A read failure cannot invalidate an already verified send receipt.
+    try { await refresh(); }
+    catch (error) {
+      if (!current()) return;
+      if (error?.status===401) return onExpired();
+      onRefreshError?.(error);
     }
   };
 }

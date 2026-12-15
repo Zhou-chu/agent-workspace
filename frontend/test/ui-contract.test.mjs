@@ -440,7 +440,7 @@ test('late upload resolution does not change the current conversation status', a
   h.leave();
   done();
   await uploading;
-  assert.deepEqual(h.events,['pending','refresh']);
+  assert.deepEqual(h.events,['pending']);
 });
 test('late upload rejection does not open login or a retry in the next room', async()=>{
   let fail;
@@ -450,6 +450,23 @@ test('late upload rejection does not open login or a retry in the next room', as
   fail(Object.assign(Error('Expired'),{status:401}));
   await uploading;
   assert.deepEqual(h.events,['pending']);
+});
+
+test('a history refresh failure after a verified upload never creates a resend action', async()=>{
+  for(const status of [401,503]) {
+    const events=[];
+    const failure=Object.assign(Error('history unavailable'),{status});
+    const send=createAttachmentSender({
+      current:()=>true,nextRequestId:()=> 'request',upload:async()=>{},
+      onPending:()=>events.push('pending'), onConfirmed:()=>events.push('confirmed'),
+      refresh:async()=>{throw failure;},
+      onExpired:()=>events.push('login'),
+      onRefreshError:error=>events.push(error),
+      onUnconfirmed:()=>events.push('retry'),
+    });
+    await send({name:'notes.txt'},'file');
+    assert.deepEqual(events,['pending','confirmed',status===401?'login':failure]);
+  }
 });
 
 test('room refresh serializes requests and ignores intermediate room lists when another refresh is queued', async () => {
