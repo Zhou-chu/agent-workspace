@@ -214,7 +214,7 @@ test('contacts failure retries in place and a late response cannot replace a reo
     node.append(...children.filter(child=>child!=null));
     return node;
   };
-  let reads=0;
+  let reads=0, invites=0;
   const stale=Promise.withResolvers(), fresh=Promise.withResolvers();
   t.after(()=>{stale.resolve({friends:[]});fresh.resolve({friends:[]});});
   const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
@@ -229,6 +229,11 @@ test('contacts failure retries in place and a late response cannot replace a reo
       }
       if(path.endsWith('/announcements')) return {announcements:[]};
       return {role:'member',members:[]};
+    },
+    async post(path,data){
+      assert.equal(path,'/api/im/groups/g1/invites');
+      assert.deepEqual(data,{userId:'carol'});
+      return {invite:{id:'i1',roomId:'g1',inviterId:'alice',userId:++invites===1?'bob':'carol',status:'pending_review'}};
     }};
   const {panel,refresh}=createManagedMemberPanel(ui,{userId:'alice',active:()=>true,roomId:'g1',onLeave:()=>{}});
   doc.body.append(panel);panel.hidden=false;await refresh();
@@ -256,4 +261,18 @@ test('contacts failure retries in place and a late response cannot replace a reo
   await settle();
   assert.equal(panel.querySelector('option[value="carol"]').textContent,'Carol');
   assert.equal(panel.querySelector('option[value="bob"]'),null);
+  const select=panel.querySelector('select');
+  select.value='carol';
+  select.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  const submit=()=>panel.querySelector('select').closest('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  submit();
+  await settle();
+  assert.match(panel.textContent,/未确认邀请/);
+  assert.equal(panel.querySelector('select').value,'carol');
+  assert.equal(invites,1,'no automatic resend');
+  submit();
+  await settle();
+  assert.match(panel.textContent,/已发出邀请/);
+  assert.equal(panel.querySelector('select'),null);
+  assert.equal(invites,2);
 });

@@ -240,11 +240,19 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     const send=el('button',{type:'submit',class:'primary'},'发送邀请');
     return el('form',{class:'group-form',onsubmit:event=>{
       event.preventDefault();
-      const userId=select.value;
-      if(!userId) return;
-      void execute(send,()=>post(base+'/invites',{userId}),'已发出邀请。',()=>{
+      const targetId=select.value;
+      if(!targetId) return;
+      void execute(send,async()=>{
+        const {invite}=await post(base+'/invites',{userId:targetId})??{};
+        if(typeof invite?.id!=='string'||!invite.id.trim()||invite.roomId!==roomId||
+           invite.inviterId!==userId||invite.userId!==targetId||
+           !['pending_review','pending_acceptance'].includes(invite.status)) {
+          throw new Error('未确认邀请已发出，请刷新后核对。');
+        }
+      },'已发出邀请。',()=>{
         selectedFriend='';
         invitationOpen=false;
+        paint();
       });
     }},field('选择好友',select),send);
   }
