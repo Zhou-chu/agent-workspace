@@ -99,18 +99,23 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
 
 export function createApiClient({fetchImpl=globalThis.fetch}={}) {
   async function api(path, options={}) {
+    const method=options.method??'GET';
     const response=await fetchImpl(path,{
-      credentials:'same-origin',cache:'no-store',method:options.method??'GET',
+      credentials:'same-origin',cache:'no-store',method,
       headers:options.headers??(options.data?{'Content-Type':'application/json',Accept:'application/json'}:{Accept:'application/json'}),
       body:options.raw??(options.data?JSON.stringify(options.data):undefined),
     });
     const data=await response.json().catch(()=>null);
     if(!response.ok) {
-      const error=new Error(data?.error??`服务返回 ${response.status}`);
+      const description=typeof data?.error==='string' ? data.error.trim() : '';
+      const error=new Error(description||`服务返回 ${response.status}`);
       error.status=response.status;
       throw error;
     }
-    if(data===null||typeof data!=='object') throw new Error('服务返回了无法读取的内容');
+    const permitsArray=['GET','HEAD'].includes(method.toUpperCase());
+    if(data===null||typeof data!=='object'||(!permitsArray&&Array.isArray(data))) {
+      throw new Error('服务返回了无法读取的内容');
+    }
     return data;
   }
 

@@ -239,3 +239,23 @@ test('repeated WebSocket constructor failures cap the retry delay and stop retir
   assert.equal(retry.delay,200);
   connection.stop();
 });
+
+test('an array cannot acknowledge a write, but array reads remain compatible', async () => {
+  const {api,post}=createApiClient({fetchImpl:async()=>Response.json([])});
+  assert.deepEqual(await api('/api/rooms'),[]);
+  await assert.rejects(post('/api/rooms/general/messages',{body:'纪要'}),{
+    message:'服务返回了无法读取的内容',
+  });
+  for(const method of ['PUT','PATCH','DELETE']) {
+    await assert.rejects(api('/api/rooms/general',{method}),{message:'服务返回了无法读取的内容'});
+  }
+});
+
+test('HTTP errors retain their status when a proxy sends an empty or non-text description', async () => {
+  for(const error of ['', '   ', ['maintenance'], {message:'maintenance'}, false]) {
+    let calls=0;
+    const {post}=createApiClient({fetchImpl:async()=>{calls++;return Response.json({error},{status:503});}});
+    await assert.rejects(post('/api/rooms/general/messages',{body:'纪要'}),{status:503,message:'服务返回 503'});
+    assert.equal(calls,1);
+  }
+});
