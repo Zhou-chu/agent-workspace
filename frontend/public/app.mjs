@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -193,10 +193,7 @@ function contactsPanel(active, openDirect) {
   const results = el('div', {class:'contact-sections'});
   const query = el('input',{type:'search',maxlength:'80',required:''});
   const submit = el('button',{type:'submit',class:'subtle'},'搜索');
-  let serial = 0;
-  let submittedSearch = 0;
   let contacts = {friends:[],incoming:[],outgoing:[]};
-  let search;
   let pending = false;
   let refreshPending = false, refreshQueued = false;
   const opened = () => active() && !panel.hidden;
@@ -236,14 +233,14 @@ function contactsPanel(active, openDirect) {
       panelGroup('发出的申请',contacts.outgoing,'outgoing','暂无申请'),
       panelGroup('好友',contacts.friends,'friend','暂无好友')));
   }
-  async function searchPeople(value) {
-    const attempt=++serial;
-    try {
-      const {people}=await api('/api/contacts/search?'+new URLSearchParams({q:value}));
-      if(attempt!==serial||!opened()) return;
-      restoreAction(results,()=>results.replaceChildren(panelGroup('搜索结果',people,null,'未找到用户')));
-    } catch(error) {if(attempt===serial) report(error);}
-  }
+  const directorySearch = createContactSearch({
+    active:opened,
+    lookup:async keyword=>(await api('/api/contacts/search?'+new URLSearchParams({q:keyword}))).people,
+    render:people=>restoreAction(results,()=>results.replaceChildren(panelGroup('搜索结果',people,null,'未找到用户'))),
+    report,
+    setBusy:busy=>{submit.disabled=busy;},
+    clear:()=>{results.replaceChildren();info.textContent='';},
+  });
   async function refresh() {
     if(!opened()) return;
     if(refreshPending){refreshQueued=true;return;}
@@ -252,7 +249,7 @@ function contactsPanel(active, openDirect) {
       const next=await api('/api/contacts');
       if(!opened()) return;
       if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
-      if(search) await searchPeople(search);
+      void directorySearch.refresh();
     } catch(error) {report(error);}
     finally {
       refreshPending=false;
@@ -266,34 +263,20 @@ function contactsPanel(active, openDirect) {
     query.focus();
     void refresh();
   },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
-  function resetSearch() {
-    search=undefined;
-    serial++;
-    submittedSearch++;
-    submit.disabled=false;
-    results.replaceChildren();
-    info.textContent='';
-  }
   function close() {
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
     query.value='';
-    resetSearch();
+    directorySearch.reset();
   }
-  query.addEventListener('input',()=>{
-    if(search&&query.value.trim()!==search) resetSearch();
-  });
+  query.addEventListener('input',()=>directorySearch.edit(query.value));
   panel.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.stopPropagation();close();toggle.focus();}
   });
   panel.append(el('form',{class:'contact-search',onsubmit:async event=>{
     event.preventDefault();
-    search=query.value.trim();
-    if(!search) return;
     info.textContent='';
-    const attempt=++submittedSearch;
-    submit.disabled=true;
-    try {await searchPeople(search);} finally {if(attempt===submittedSearch) submit.disabled=false;}
+    await directorySearch.submit(query.value);
   }},field('搜索用户',query),submit),info,results,lists);
   return {toggle,panel,refresh,close};
 }

@@ -20,6 +20,7 @@
   "server/test/backend.test.mjs": "integration",
   "storage/test/configuration.test.mjs": "unit",
   "storage/test/local.test.mjs": "integration",
+  "test/contact-search-unit.test.mjs": "unit",
   "test/api-boundaries.test.mjs": "integration",
   "test/api-im-contacts.test.mjs": "integration",
   "test/api-im-groups.test.mjs": "integration",

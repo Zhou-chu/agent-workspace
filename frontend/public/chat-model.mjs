@@ -137,6 +137,41 @@ export function createReadAcknowledger({visibleCursor, send, onAccepted, onError
   };
 }
 
+export function createContactSearch({active,lookup,render,report,setBusy,clear}) {
+  let keyword='', request=0, submission=0;
+  async function load(value) {
+    const attempt=++request;
+    const current=()=>attempt===request&&active();
+    try {
+      const people=await lookup(value);
+      if(current()) render(people);
+    } catch(error) {
+      if(current()) report(error);
+    }
+  }
+  function reset() {
+    keyword='';
+    request++;
+    submission++;
+    setBusy(false);
+    clear();
+  }
+  return {
+    reset,
+    edit(value) { if(keyword&&value.trim()!==keyword) reset(); },
+    async refresh() { if(keyword&&active()) await load(keyword); },
+    async submit(value) {
+      const next=value.trim();
+      if(!next||!active()) return;
+      keyword=next;
+      const attempt=++submission;
+      setBusy(true);
+      try { await load(next); }
+      finally { if(attempt===submission) setBusy(false); }
+    },
+  };
+}
+
 export function contactAction(status) {
   if (status === 'none') return {path:'/api/contacts/request',label:'发起好友申请'};
   if (status === 'incoming') return {path:'/api/contacts/accept',label:'接受好友申请'};
