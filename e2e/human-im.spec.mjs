@@ -385,20 +385,27 @@ test('humans confirm friendship, exchange private messages and catch up across u
   }
 });
 
-test('three humans review group invitations, transfer authority and remove access', async () => {
+for (const offlineRemoval of [false,true]) test(
+  'three humans review invitations, transfer authority and remove access '+(offlineRemoval?'after mobile reconnect':'live'),
+  async () => {
   async function phase(label, body) {
     console.info('group IM: '+label);
     return await test.step(label,body);
   }
   const {origin,ownerKey,stop} = await phase('start split application',launch);
-  let browser;
+  let browser, carolSocket, reconnectCarol=true;
   try {
     browser = await phase('start Chromium',()=>chromium.launch({
       executablePath:process.env.AGENTCHAT_CHROMIUM||undefined,timeout:9000,
     }));
-    const [alice,bob,carol] = await phase('open three independent sessions',()=>Promise.all([1,2,3].map(async () => {
+    const [alice,bob,carol] = await phase('open three independent sessions',()=>Promise.all([1,2,3].map(async number => {
       const context=await browser.newContext();
       context.setDefaultTimeout(6000);
+      if(offlineRemoval&&number===3) await context.routeWebSocket(/\/ws$/,route=>{
+        if(!reconnectCarol) {void route.close();return;}
+        route.connectToServer();
+        carolSocket=route;
+      });
       return context.newPage();
     })));
     const api = async (page,path,data) => {
@@ -532,10 +539,26 @@ test('three humans review group invitations, transfer authority and remove acces
     });
 
     await phase('remove member and verify live access updates',async ()=>{
+      if(offlineRemoval) {
+        await carol.setViewportSize({width:390,height:844});
+        await expect(carol.locator('.chat')).toHaveAttribute('data-mobile','conversation');
+        await expect.poll(()=>Boolean(carolSocket)).toBe(true);
+        reconnectCarol=false;
+        await carolSocket.close();
+      }
       await person(bob,'Carol').getByRole('button',{name:'移出群聊',exact:true}).click();
       await button(bob,'确认移出').click();
+      if(offlineRemoval) {
+        await expect(person(bob,'Carol')).toHaveCount(0);
+        await expect(carol.locator('.room-rows button').filter({hasText:roomName})).toHaveCount(1);
+        reconnectCarol=true;
+        await expect(carol.locator('.chat')).toHaveAttribute('data-mobile','rooms');
+        await expect.poll(()=>carol.evaluate(()=>localStorage.getItem('workspace.room')))
+          .toBe(await button(carol,'General').getAttribute('data-room'));
+      }
       await expect(button(carol,roomName)).toHaveCount(0);
       await expect(carol.getByText('周五晚冻结接口。',{exact:true})).toHaveCount(0);
+      if(offlineRemoval) await button(carol,'General').click();
       await expect(carol.getByRole('heading',{name:'General',exact:true})).toBeVisible();
       await send(bob,'交接完成，继续讨论。');
       await expect(alice.locator('.message .body').getByText('交接完成，继续讨论。',{exact:true})).toBeVisible();
