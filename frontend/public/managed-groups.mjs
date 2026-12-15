@@ -198,7 +198,12 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     return el('div',{class:'group-member-row'},
       el('div',{class:'group-member-identity'},el('strong',{},member.displayName),el('span',{class:'badge'},titles[member.role]??'未知角色')),
       operations.length?el('div',{class:'row'},...operations.map(action=>button(memberActions[action],event=>{
-        const patchMember=()=>patch(api,base+'/members/'+encodeURIComponent(member.id),action);
+        const patchMember=async()=>{
+          const receipt=await patch(api,base+'/members/'+encodeURIComponent(member.id),action);
+          if(receipt?.roomId!==roomId||receipt.userId!==member.id) {
+            throw new Error('未确认群成员变更，请刷新后核对成员状态。');
+          }
+        };
         if(confirmation[action]) {
           pendingConfirmation={action,memberId:member.id,name:member.displayName,run:patchMember};
           paint();

@@ -320,3 +320,45 @@ test('does not leave the current group view until the receipt confirms this room
   assert.deepEqual(left,['g1']);
   assert.equal(receipts.length,0);
 });
+
+test('group role changes require a matching member receipt before the UI confirms success',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const el=(tag,attrs={},...children)=>{
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));return node;
+  };
+  const receipts=[undefined,{roomId:'other',userId:'bob'},{roomId:'g1',userId:'carol'},{roomId:'g1',userId:'bob'}];
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path,options){
+      if(options?.method==='PATCH'){
+        assert.equal(path,'/api/im/groups/g1/members/bob');
+        assert.deepEqual(options.data,{action:'promote'});
+        return receipts.shift();
+      }
+      if(path.endsWith('/announcements')) return {announcements:[]};
+      if(path.endsWith('/invites')) return {invites:[]};
+      return {role:'owner',members:[{id:'bob',displayName:'Bob',role:receipts.length?'member':'admin'}]};
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'alice',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  doc.body.append(panel);panel.hidden=false;await refresh();
+  const control=label=>[...panel.querySelectorAll('button')].find(button=>button.textContent===label);
+  for(let i=0;i<4;i++){
+    control('设为管理员').click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(receipts.length,3-i,'no automatic resend');
+    if(i<3){
+      assert.match(panel.textContent,/未确认群成员变更/);
+      assert.doesNotMatch(panel.textContent,/群成员角色已更新/);
+    }
+  }
+  assert.match(panel.textContent,/群成员角色已更新/);
+  assert.ok(control('取消管理员'));
+});
