@@ -6,20 +6,37 @@ const owner={id:'alice',kind:'human'}, member={id:'bob',kind:'human'}, roomId='r
 const invite={id:'i1',room_id:roomId,room_name:'Reading',inviter_id:'alice',inviter_name:'Alice',
   invitee_id:'bob',invitee_name:'Bob',status:'pending_review',presented:0};
 
-function withPorts({row={...invite}, roles={alice:'owner',bob:'member'}, withdrawn=[]}={}){
+function withPorts({row={...invite}, roles={alice:'owner',bob:'member'}, withdrawn=[], activeInvite, memberships=[], notices=[], inbox=[]}={}){
   const writes=[];
   const get=(sql,...args)=>{
     if(sql.includes('CASE WHEN')) return roles[args[1]]?{role:roles[args[1]]}:undefined;
     if(sql.includes('WHERE i.room_id=? AND i.id=?')) return {...row};
+    if(sql.includes('FROM friendships')) return {matched:1};
+    if(sql.includes('i.invitee_id=? AND i.status IN')) return activeInvite;
+    if(sql.startsWith('SELECT name FROM rooms')) return {name:'读书组'};
+    if(sql.startsWith('SELECT COUNT(*) unread')) return {unread:3};
     assert.fail('Unexpected group read');
   };
   const all=(sql,...args)=>{
+    if(sql.includes('ORDER BY a.name,a.id')) return memberships;
+    if(sql.startsWith('SELECT * FROM group_announcements')) return notices;
+    if(sql.includes('WHERE i.inviter_id=? OR')) {
+      assert.deepEqual(args,[member.id,member.id]);
+      return inbox;
+    }
+    if(sql.includes('ORDER BY (i.status=')&&sql.includes('WHERE i.room_id=?')) {
+      assert.deepEqual(args,[roomId]);
+      return inbox;
+    }
     assert.match(sql,/inviter_id=\?/);
     assert.deepEqual(args,[roomId,member.id]);
     return withdrawn;
   };
   const run=(sql,...args)=>{
     writes.push([sql,args]);
+    if(sql.startsWith('INSERT INTO group_invites')) {
+      row={...invite,id:args[0],room_id:args[1],inviter_id:args[2],invitee_id:args[3],status:args[4],presented:args[5]};
+    }
     if(sql.startsWith('UPDATE group_invites SET status=?')) {
       row.status=args[0]; row.presented=args[1];
     }
@@ -87,5 +104,44 @@ test('empty group names and announcements return validation errors without writi
   assert.throws(()=>groups.create(owner,{name:'  '}),{status:400,message:'Invalid group name'});
   assert.throws(()=>groups.announce(owner,roomId,{text:' '}),{status:400,message:'Invalid announcement'});
   assert.throws(()=>groups.leave(owner,roomId),{status:409,message:'Transfer ownership before leaving'});
+  assert.deepEqual(writes,[]);
+});
+
+test('ordinary member invitations wait for review while an owner invitation is ready to be accepted',()=>{
+  for(const [actor,status,presented] of [[member,'pending_review',false],[owner,'pending_acceptance',true]]){
+    const {groups,writes}=withPorts();
+    const result=groups.invite(actor,roomId,'cara');
+    assert.deepEqual([result.changed,result.presented,result.invite.status],[true,presented,status]);
+    assert.deepEqual(writes[0][1],[result.invite.id,roomId,actor.id,'cara',status,Number(presented)]);
+    assert.equal(writes.length,1);
+  }
+});
+
+test('repeating a pending invitation returns the same invitation without a second write',()=>{
+  const existing={...invite,invitee_id:'cara',status:'pending_acceptance',presented:1};
+  const {groups,writes}=withPorts({activeInvite:existing});
+  const result=groups.invite(owner,roomId,'cara');
+  assert.deepEqual([result.invite.id,result.changed,result.presented],[existing.id,false,true]);
+  assert.deepEqual(writes,[]);
+});
+
+test('an ordinary group member reads the visible group profile and announcement without writing state',()=>{
+  const user={id:'bob',displayName:'Bob',role:'member'};
+  const note={id:'n1',author_id:'alice',text:'周五下午讨论',created_at:'2026-12-14T14:00:00Z'};
+  const {groups,writes}=withPorts({memberships:[user],notices:[note]});
+  assert.deepEqual(groups.detail(member,roomId),{
+    room:{id:roomId,name:'读书组',kind:'group',managed:true,unread:3},role:'member',members:[user],
+  });
+  assert.deepEqual(groups.announcements(member,roomId),[
+    {id:'n1',authorId:'alice',text:note.text,createdAt:note.created_at},
+  ]);
+  assert.deepEqual(writes,[]);
+});
+
+test('personal and manager invitation views project only the invite details needed by the UI',()=>{
+  const {groups,writes}=withPorts({inbox:[invite]});
+  const expected=[{id:'i1',roomId,roomName:'Reading',inviterId:'alice',inviterName:'Alice',userId:'bob',userName:'Bob',status:'pending_review'}];
+  assert.deepEqual(groups.personalInvites(member),expected);
+  assert.deepEqual(groups.groupInvites(owner,roomId),expected);
   assert.deepEqual(writes,[]);
 });
