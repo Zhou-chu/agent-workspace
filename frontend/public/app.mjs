@@ -260,19 +260,28 @@ function contactsPanel(active, openDirect) {
     }
   }
   const toggle = iconButton('联系人','people',()=>{
-    panel.hidden=!panel.hidden;
-    toggle.setAttribute('aria-expanded',String(!panel.hidden));
-    if(opened()){query.focus();void refresh();}
+    if(opened()){close();return;}
+    panel.hidden=false;
+    toggle.setAttribute('aria-expanded','true');
+    query.focus();
+    void refresh();
   },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
-  function close() {panel.hidden=true;toggle.setAttribute('aria-expanded','false');serial++;}
-  query.addEventListener('input',()=>{
-    if(!search||query.value.trim()===search) return;
+  function resetSearch() {
     search=undefined;
     serial++;
     submittedSearch++;
     submit.disabled=false;
     results.replaceChildren();
     info.textContent='';
+  }
+  function close() {
+    panel.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+    query.value='';
+    resetSearch();
+  }
+  query.addEventListener('input',()=>{
+    if(search&&query.value.trim()!==search) resetSearch();
   });
   panel.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.stopPropagation();close();toggle.focus();}

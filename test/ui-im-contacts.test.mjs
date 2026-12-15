@@ -58,10 +58,15 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     method,headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(data?{'Content-Type':'application/json'}:{})},
     body:data?JSON.stringify(data):undefined,
   });
-  let releaseSearch;
+  let releaseSearch, releaseClosedSearch;
+  let bobLookups=0;
   substitute('fetch',async (path,options)=>{
     if(path.startsWith('/api/contacts/search?')&&releaseSearch===undefined) {
       await new Promise(resolve=>{releaseSearch=resolve;});
+    }
+    if(path.startsWith('/api/contacts/search?') && new URL(path,origin).searchParams.get('q')==='Bob') {
+      bobLookups++;
+      if(bobLookups===2) await new Promise(resolve=>{releaseClosedSearch=resolve;});
     }
     if(path.endsWith('/read')) {
       const {cursor}=JSON.parse(options.body);
@@ -127,6 +132,17 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   releaseSearch();
   await until(()=>!buttonNamed('搜索').disabled,'search remains available');
   assert.equal(buttonNamed('发起好友申请'),undefined);
+  query.value='Bob';
+  event(query,'input');
+  event(query.form,'submit');
+  await until(()=>releaseClosedSearch,'contact lookup pending before panel closure');
+  query.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  assert.equal(contacts.getAttribute('aria-expanded'),'false');
+  await click('联系人');
+  try {
+    assert.equal(buttonNamed('搜索').disabled,false);
+    assert.equal(query.value,'');
+  } finally {releaseClosedSearch();}
   query.value='Bob';
   event(query,'input');
   event(query.form,'submit');
