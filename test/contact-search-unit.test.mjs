@@ -20,7 +20,7 @@ test('an edited keyword releases the form and retires the previous result and er
   const h=setup();
   const a=h.search.submit(' Alice  ');
   h.search.edit('Alice ');
-  assert.equal(h.clearCount(),0);
+  assert.equal(h.clearCount(),1);
   h.search.edit('Bob');
   assert.deepEqual(h.busy,[true,false]);
   const b=h.search.submit('Bob');
@@ -48,7 +48,7 @@ test('refresh cannot repaint a closed panel or prevent the reopened panel from s
   await h.search.submit('  ');
   assert.deepEqual(h.calls.map(call=>call.keyword),['Alice','Alice']);
   assert.deepEqual(h.rendered,[['Alice']]);
-  assert.equal(h.clearCount(),1);
+  assert.equal(h.clearCount(),2);
 });
 
 test('current failures are visible and retryable',async()=>{
@@ -62,4 +62,24 @@ test('current failures are visible and retryable',async()=>{
   assert.deepEqual(h.errors,['retry me']);
   assert.deepEqual(h.rendered,[[]]);
   assert.deepEqual(h.busy,[true,false,true,false]);
+});
+
+test('direct search receipt validates each contact and preserves distinct equal names',()=>{
+  const first={id:'a',name:'同名',status:'none'}, second={id:'b',name:'同名',status:'friend'};
+  assert.deepEqual(chat.readContactSearchReceipt({people:[first,second]}),[first,second]);
+  assert.deepEqual(chat.readContactSearchReceipt({people:[]}),[]);
+  for(const receipt of [null,{}, {people:'Bob'}, {people:[null]}, {people:[{...first,id:' '}]},
+    {people:[{...first,name:12}]}, {people:[{...first,status:'unknown'}]}, {people:[first,{...second,id:'a'}]}]) {
+    assert.throws(()=>chat.readContactSearchReceipt(receipt),/联系人搜索结果无法确认/);
+  }
+});
+
+test('contact list receipt rejects missing or conflicting relationship groups',()=>{
+  const first={id:'a',name:'同名'}, second={id:'b',name:'同名'};
+  const lists={friends:[first],incoming:[second],outgoing:[]};
+  assert.deepEqual(chat.readContactListReceipt(lists),lists);
+  for(const receipt of [null,{}, {friends:[first],incoming:[]}, {...lists,outgoing:[null]},
+    {...lists,outgoing:[first]}, {...lists,outgoing:[{id:'b',name:'不同名字'}]}]) {
+    assert.throws(()=>chat.readContactListReceipt(receipt),/联系人列表无法确认/);
+  }
 });

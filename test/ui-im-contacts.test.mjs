@@ -59,7 +59,7 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     body:data?JSON.stringify(data):undefined,
   });
   let releaseSearch, releaseClosedSearch;
-  let bobLookups=0;
+  let bobLookups=0, invalidDirectory=false;
   substitute('fetch',async (path,options)=>{
     if(path.startsWith('/api/contacts/search?')&&releaseSearch===undefined) {
       await new Promise(resolve=>{releaseSearch=resolve;});
@@ -67,6 +67,11 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     if(path.startsWith('/api/contacts/search?') && new URL(path,origin).searchParams.get('q')==='Bob') {
       bobLookups++;
       if(bobLookups===2) await new Promise(resolve=>{releaseClosedSearch=resolve;});
+    }
+    if(invalidDirectory&&path.startsWith('/api/contacts/search?')&&
+      new URL(path,origin).searchParams.get('q')==='invalid receipt fixture') {
+      invalidDirectory=false;
+      return Response.json({people:[{id:'',name:'Wrong receipt',status:'none'}]});
     }
     if(path.endsWith('/read')) {
       const {cursor}=JSON.parse(options.body);
@@ -143,6 +148,15 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     assert.equal(buttonNamed('搜索').disabled,false);
     assert.equal(query.value,'');
   } finally {releaseClosedSearch();}
+  query.value='Bob';
+  event(query,'input');
+  query.value='invalid receipt fixture';
+  event(query,'input');
+  invalidDirectory=true;
+  event(query.form,'submit');
+  await until(()=>doc.body.textContent.includes('联系人搜索结果无法确认'),'invalid directory receipt notice');
+  assert.equal(doc.body.textContent.includes('Wrong receipt'),false);
+  assert.equal(buttonNamed('发起好友申请'),undefined);
   query.value='Bob';
   event(query,'input');
   event(query.form,'submit');

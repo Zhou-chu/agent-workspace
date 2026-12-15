@@ -137,6 +137,34 @@ export function createReadAcknowledger({visibleCursor, send, onAccepted, onError
   };
 }
 
+const contactStatuses = new Set(['none','incoming','outgoing','friend']);
+function checkPeople(items, seen, requireStatus, error) {
+  if(!Array.isArray(items)) throw new Error(error);
+  for(const person of items) {
+    if(typeof person?.id!=='string'||!person.id.trim()||
+      typeof person.name!=='string'||!person.name.trim()||
+      seen.has(person.id)||(requireStatus&&!contactStatuses.has(person.status))) {
+      throw new Error(error);
+    }
+    seen.add(person.id);
+  }
+  return items;
+}
+
+export function readContactSearchReceipt(receipt) {
+  return checkPeople(receipt?.people,new Set(),true,'联系人搜索结果无法确认，请重试。');
+}
+
+export function readContactListReceipt(receipt) {
+  const seen=new Set();
+  const error='联系人列表无法确认，请重试。';
+  return {
+    friends:checkPeople(receipt?.friends,seen,false,error),
+    incoming:checkPeople(receipt?.incoming,seen,false,error),
+    outgoing:checkPeople(receipt?.outgoing,seen,false,error),
+  };
+}
+
 export function createContactSearch({active,lookup,render,report,setBusy,clear}) {
   let keyword='', request=0, submission=0;
   async function load(value) {
@@ -165,6 +193,7 @@ export function createContactSearch({active,lookup,render,report,setBusy,clear})
       if(!next||!active()) return;
       keyword=next;
       const attempt=++submission;
+      clear();
       setBusy(true);
       try { await load(next); }
       finally { if(attempt===submission) setBusy(false); }

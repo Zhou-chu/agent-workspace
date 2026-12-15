@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -235,7 +235,7 @@ function contactsPanel(active, openDirect) {
   }
   const directorySearch = createContactSearch({
     active:opened,
-    lookup:async keyword=>(await api('/api/contacts/search?'+new URLSearchParams({q:keyword}))).people,
+    lookup:async keyword=>readContactSearchReceipt(await api('/api/contacts/search?'+new URLSearchParams({q:keyword}))),
     render:people=>restoreAction(results,()=>results.replaceChildren(panelGroup('搜索结果',people,null,'未找到用户'))),
     report,
     setBusy:busy=>{submit.disabled=busy;},
@@ -246,7 +246,7 @@ function contactsPanel(active, openDirect) {
     if(refreshPending){refreshQueued=true;return;}
     refreshPending=true;
     try {
-      const next=await api('/api/contacts');
+      const next=readContactListReceipt(await api('/api/contacts'));
       if(!opened()) return;
       if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
       void directorySearch.refresh();
