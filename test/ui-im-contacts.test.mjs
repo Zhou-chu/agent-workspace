@@ -121,8 +121,11 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   await until(()=>releaseSearch,'initial contact lookup in flight');
   query.value='Someone else';
   event(query,'input');
+  assert.equal(buttonNamed('搜索').disabled,false);
+  await click('搜索');
+  await until(()=>doc.body.textContent.includes('未找到用户'),'new search completes before old search');
   releaseSearch();
-  await until(()=>!buttonNamed('搜索').disabled,'stale lookup returned');
+  await until(()=>!buttonNamed('搜索').disabled,'search remains available');
   assert.equal(buttonNamed('发起好友申请'),undefined);
   query.value='Bob';
   event(query,'input');

@@ -194,6 +194,7 @@ function contactsPanel(active, openDirect) {
   const query = el('input',{type:'search',maxlength:'80',required:''});
   const submit = el('button',{type:'submit',class:'subtle'},'搜索');
   let serial = 0;
+  let submittedSearch = 0;
   let contacts = {friends:[],incoming:[],outgoing:[]};
   let search;
   let pending = false;
@@ -268,6 +269,8 @@ function contactsPanel(active, openDirect) {
     if(!search||query.value.trim()===search) return;
     search=undefined;
     serial++;
+    submittedSearch++;
+    submit.disabled=false;
     results.replaceChildren();
     info.textContent='';
   });
@@ -279,8 +282,9 @@ function contactsPanel(active, openDirect) {
     search=query.value.trim();
     if(!search) return;
     info.textContent='';
+    const attempt=++submittedSearch;
     submit.disabled=true;
-    try {await searchPeople(search);} finally {submit.disabled=false;}
+    try {await searchPeople(search);} finally {if(attempt===submittedSearch) submit.disabled=false;}
   }},field('搜索用户',query),submit),info,results,lists);
   return {toggle,panel,refresh,close};
 }
