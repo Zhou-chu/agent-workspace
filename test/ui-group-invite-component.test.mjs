@@ -55,6 +55,37 @@ test('invite component displays loading failure, retries and declines without op
   assert.match(view.panel.textContent,/暂时无法加载/,'show the refresh error separately');
 });
 
+test('a malformed background invite list leaves the last good invitation usable on reopen',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const invite={id:'i1',roomId:'g1',roomName:'Planning',inviterName:'Owner',userId:'alice',userName:'Alice',status:'pending_acceptance'};
+  let payload={invites:[invite]};
+  const el=(tag,attrs={},...children)=>{
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    node.append(...children.filter(child=>child!=null));return node;
+  };
+  const button=(label,action,attrs)=>{const node=el('button',attrs,label);node.addEventListener('click',action);return node;};
+  const ui={el,button,iconButton:(label,glyph,action,attrs)=>button(label,action,attrs),
+    notice:role=>el('div',{role}),listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    api:async()=>payload};
+  const view=createGroupInvites(ui,{userId:'alice',active:()=>true,openRoom:()=>{}});
+  doc.body.append(view.toggle,view.panel);
+  await view.refresh();
+  payload={invites:[null]};
+  await view.refresh();
+  view.toggle.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(view.panel.textContent,/Planning/);
+  assert.match(view.panel.textContent,/未确认群聊邀请列表/);
+  assert.equal(view.toggle.getAttribute('aria-description'),'1 个待确认群聊邀请');
+  payload={invites:[]};
+  await view.refresh();
+  assert.match(view.panel.textContent,/暂无群聊邀请/);
+  assert.doesNotMatch(view.panel.textContent,/未确认群聊邀请列表/);
+});
+
 test('an announcement receipt never erases text typed for the next announcement',async t=>{
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());

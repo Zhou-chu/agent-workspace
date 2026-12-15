@@ -40,6 +40,17 @@ const decisionStatus = new Map([
   ['approve','pending_acceptance'], ['reject','rejected'], ['accept','accepted'], ['decline','declined'],
 ]);
 
+// Validate the full list before replacing the last usable snapshot.
+const inviteListFields=['id','roomId','userId','roomName','inviterName','userName','status'];
+export function readGroupInviteList(response) {
+  const rows=response?.invites;
+  if(!Array.isArray(rows) || rows.some(row=>!row ||
+    !inviteListFields.every(key=>typeof row[key]==='string' && row[key].trim()))) {
+    throw new Error('未确认群聊邀请列表，请刷新后重试。');
+  }
+  return rows;
+}
+
 export function confirmGroupInviteDecision(response, expected, action) {
   const invite=response?.invite;
   const status=decisionStatus.get(action);
@@ -143,8 +154,9 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     if(inFlight){queued=true;return;}
     inFlight=true;
     try {
-      const {invites}=await api('/api/im/group-invites');
+      const response=await api('/api/im/group-invites');
       if(!active()||queued) return;
+      const invites=readGroupInviteList(response);
       loadError.textContent='';
       rows=invites;
       paint();
@@ -352,7 +364,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       const previous=JSON.stringify([details,announcements,queue]);
       const [next,news]=await Promise.all([api(base),api(base+'/announcements')]);
       if(!opened()) return;
-      const pending=mayManageGroup(next.role)?(await api(base+'/invites')).invites:[];
+      const pending=mayManageGroup(next.role)?readGroupInviteList(await api(base+'/invites')):[];
       if(!opened()||queued) return;
       loadError.textContent='';
       retryLoad.hidden=true;

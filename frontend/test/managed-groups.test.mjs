@@ -60,3 +60,14 @@ test('invitation receipt confirms the matching group, person and requested decis
   ]) assert.throws(()=>confirmGroupInviteDecision({invite:received},invite,'accept'),/未确认群聊邀请操作/);
   assert.throws(()=>confirmGroupInviteDecision({invite},invite,'open'),/未确认群聊邀请操作/);
 });
+
+test('invite reads preserve empty and forward-compatible lists but reject incomplete snapshots',async()=>{
+  const {readGroupInviteList}=await import('../public/managed-groups.mjs');
+  const invite={id:'invite',roomId:'room',userId:'user',roomName:'Planning',inviterName:'Alice',userName:'Bob',status:'future_status'};
+  const rows=[invite];
+  assert.equal(readGroupInviteList({invites:rows}),rows);
+  assert.deepEqual(readGroupInviteList({invites:[]}),[]);
+  for (const payload of [null, {}, {invites:{}}, {invites:[null]}, {invites:[invite,{...invite,roomId:' '}]}]) {
+    assert.throws(()=>readGroupInviteList(payload),/未确认群聊邀请列表/);
+  }
+});
