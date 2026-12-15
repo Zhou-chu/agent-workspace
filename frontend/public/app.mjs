@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
@@ -622,7 +622,7 @@ async function chatPage(target, epoch) {
         atBottom:feed.scrollHeight-feed.scrollTop-feed.clientHeight<16,
         thread, cursor:renderedCursor, rendered:renderedCount,
       }),
-      send:cursor=>post(roomPath+'/read',{cursor}),
+      send:async cursor=>requireReadReceipt(await post(roomPath+'/read',{cursor}),room.id,cursor),
       onAccepted:()=>{void refreshRooms();},
       onError:error=>{
         if(marker===state.epoch&&error.status===401) mountLogin('登录已失效，请重新登录。');

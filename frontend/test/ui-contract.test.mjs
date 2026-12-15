@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -727,4 +727,14 @@ test('friendship confirmations use the returned identity and relationship',()=>{
     assert.throws(()=>contactReceiptNotice(response,'alice','incoming'),/当前联系人的好友回执/);
   }
   assert.throws(()=>contactReceiptNotice(reply('none'),'alice','none'),/当前联系人的好友回执/);
+});
+
+test('read receipts identify the active room and never acknowledge an older cursor',()=>{
+  const cursor='9007199254740993';
+  assert.doesNotThrow(()=>requireReadReceipt({roomId:'dm',cursor},'dm',cursor));
+  assert.doesNotThrow(()=>requireReadReceipt({roomId:'dm',cursor:'9007199254740994'},'dm',cursor));
+  for(const receipt of [null,{roomId:'else',cursor},{roomId:'dm',cursor:'9007199254740992'},
+    {roomId:'dm',cursor:'2e19'},{roomId:'dm',cursor:17}]) {
+    assert.throws(()=>requireReadReceipt(receipt,'dm',cursor),/当前会话的已读位置/);
+  }
 });

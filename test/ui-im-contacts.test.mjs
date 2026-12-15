@@ -59,7 +59,11 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
     body:data?JSON.stringify(data):undefined,
   });
   substitute('fetch',async (path,options)=>{
-    if(path.endsWith('/read')) observedReads.push(JSON.parse(options.body).cursor);
+    if(path.endsWith('/read')) {
+      const {cursor}=JSON.parse(options.body);
+      observedReads.push(cursor);
+      if(observedReads.length===1) return Response.json({roomId:'other-room',cursor,unread:0});
+    }
     const response=await exchange(origin+path,{
       ...options,headers:{...options.headers,Origin:origin,...(cookie?{Cookie:cookie}:{})},
     });
@@ -158,10 +162,17 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
 
   focused=true;
   event(dom.window,'focus');
+  await until(()=>observedReads.length===1,'first read receipt received');
+  assert.equal((await readCounts(cookie))[0].unread,3);
+  await until(()=>{
+    if(observedReads.length>=2) return true;
+    event(doc.querySelector('.feed'),'scroll');
+    return false;
+  },'read retried after a mismatched receipt');
   await until(()=>!activeRoom()?.getAttribute('aria-describedby'),'foreground acknowledges loaded messages');
   assert.equal((await readCounts(cookie))[0].unread,0);
-  assert.equal(observedReads.length,1);
+  assert.equal(observedReads.length,2);
   const persisted=await (await request('/api/rooms/'+roomId+'/messages',{cookie})).json();
-  assert.equal(observedReads[0],persisted.nextCursor);
+  assert.deepEqual(observedReads,[persisted.nextCursor,persisted.nextCursor]);
   assert.equal(signals.some(frame=>frame[0]==='read.changed'&&frame[1]===bob.id&&frame[2]===roomId),true);
 });

@@ -95,6 +95,14 @@ export function visibleReadCursor({ active, focused, visible, conversationVisibl
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
 }
 
+export function requireReadReceipt(receipt, roomId, requestedCursor) {
+  const cursor=receipt?.cursor;
+  if(receipt?.roomId!==roomId||typeof cursor!=='string'||
+    !/^[0-9]{1,16}$/.test(cursor)||BigInt(cursor)<BigInt(requestedCursor)) {
+    throw new Error('服务未确认当前会话的已读位置');
+  }
+}
+
 // Serialize acknowledgements for one conversation. On failure, only a strictly
 // newer observation made while the request was pending can trigger a follow-up.
 export function createReadAcknowledger({visibleCursor, send, onAccepted, onError}) {
