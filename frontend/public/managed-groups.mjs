@@ -323,7 +323,12 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
         confirmBox(role),
         el('div',{class:'row'},button('邀请好友',toggleInviteForm,{class:'subtle','aria-expanded':String(invitationOpen)}),
           mayLeaveGroup(role)?button('退出群聊',()=>{
-            pendingConfirmation={action:'leave',run:()=>post(base+'/leave',{})};
+            pendingConfirmation={action:'leave',run:async()=>{
+              const receipt=await post(base+'/leave',{});
+              if(receipt?.roomId!==roomId||receipt.userId!==userId) {
+                throw new Error('未确认退出群聊，请刷新后核对成员状态。');
+              }
+            }};
             paint();
             panel.querySelector('[data-group-confirm]')?.focus();
           },{class:'subtle'}):null),

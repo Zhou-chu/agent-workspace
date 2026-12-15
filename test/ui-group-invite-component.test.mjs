@@ -276,3 +276,47 @@ test('contacts failure retries in place and a late response cannot replace a reo
   assert.equal(panel.querySelector('select'),null);
   assert.equal(invites,2);
 });
+
+test('does not leave the current group view until the receipt confirms this room and user',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const doc=dom.window.document;
+  const el=(tag,attrs={},...children)=>{
+    const node=doc.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));return node;
+  };
+  const left=[];
+  const receipts=[{roomId:'g2',userId:'alice'},{roomId:'g1',userId:'bob'},{roomId:'g1',userId:'alice'}];
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    async api(path){
+      if(path.endsWith('/announcements')) return {announcements:[]};
+      return {role:'member',members:[]};
+    },
+    async post(path,data){
+      assert.equal(path,'/api/im/groups/g1/leave');
+      assert.deepEqual(data,{});
+      return receipts.shift();
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'alice',active:()=>left.length===0,roomId:'g1',onLeave:room=>left.push(room)});
+  doc.body.append(panel);panel.hidden=false;await refresh();
+  const control=label=>[...panel.querySelectorAll('button')].find(button=>button.textContent===label);
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  control('退出群聊').click();
+  for(let i=0;i<2;i++){
+    control('确认退出').click();
+    await settle();
+    assert.deepEqual(left,[]);
+    assert.match(panel.textContent,/未确认退出群聊/);
+    assert.equal(receipts.length,2-i);
+  }
+  control('确认退出').click();
+  await settle();
+  assert.deepEqual(left,['g1']);
+  assert.equal(receipts.length,0);
+});
