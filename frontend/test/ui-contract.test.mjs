@@ -755,3 +755,22 @@ test('read receipts identify the active room and never acknowledge an older curs
     assert.throws(()=>requireReadReceipt(receipt,'dm',cursor),/当前会话的已读位置/);
   }
 });
+
+test('history rejects malformed page contents instead of replacing the rendered cursor', async () => {
+  const previous = [{id:'retained'}];
+  for (const page of [
+    {messages:'text',nextCursor:'6',hasMore:false},
+    {messages:[{body:'missing identifier'}],nextCursor:'6',hasMore:false},
+    {messages:[{id:'   '}],nextCursor:'6',hasMore:false},
+    {messages:[null],nextCursor:'6',hasMore:false},
+    {messages:[{id:'valid'}],nextCursor:'6',hasMore:'false'},
+  ]) {
+    const requested=[];
+    await assert.rejects(collectRoomPages(async cursor=>{
+      requested.push(cursor);
+      return requested.length===1 ? page : {messages:[],nextCursor:cursor,hasMore:false};
+    },'5',previous,()=>true),/消息分页内容无效/);
+    assert.deepEqual(requested,['5']);
+    assert.deepEqual(previous,[{id:'retained'}]);
+  }
+});

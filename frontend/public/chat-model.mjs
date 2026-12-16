@@ -60,6 +60,10 @@ export function chooseRoom(rooms, preferred) {
 }
 
 export function checkedHistoryCursor(page,cursor) {
+  if (!Array.isArray(page?.messages) || typeof page.hasMore !== 'boolean' ||
+      page.messages.some(message => typeof message?.id !== 'string' || !message.id.trim())) {
+    throw new Error('消息分页内容无效，请重试。');
+  }
   const next = page.nextCursor ?? cursor;
   // The wire format permits 16 decimal digits, beyond Number's exact range.
   if (next != null && (typeof next !== 'string' || !/^[0-9]{1,16}$/.test(next))) {
