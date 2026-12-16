@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {matchesGlob} from 'node:path';
 import {collectGate, parseReceipt, renderGate, collectReliabilityIssues, renderReliabilityIssues} from '../scripts/sonar-gate.mjs';
 
 const project = 'Zhou-chu_agent-workspace';
@@ -73,4 +75,27 @@ test('empty or unavailable reliability data cannot imply a passing quality gate'
   assert.match(renderReliabilityIssues([]), /does not mean the gate passed/);
   await assert.rejects(collectReliabilityIssues('6','synthetic',async()=>new Response('{}',{status:403})), /sonar-http-403/);
   await assert.rejects(collectReliabilityIssues('6','synthetic',async()=>new Response('{}')), /invalid-issues-response/);
+});
+
+
+test('Sonar coverage omits test harnesses without dropping production code from the gate', () => {
+  const config = Object.fromEntries(readFileSync(new URL('../sonar-project.properties', import.meta.url), 'utf8')
+    .split(/\r?\n/).filter(line => /^sonar\.[^=]+=/.test(line))
+    .map(line => line.split('=')));
+  const exclusions = config['sonar.coverage.exclusions']?.split(',') ?? [];
+  const excluded = path => exclusions.some(pattern => matchesGlob(path, pattern));
+  for (const path of [
+    'test/core-workspace.test.mjs', 'frontend/test/support/protocol-mock.mjs',
+    'storage/test/local.test.mjs', 'server/test/backend.test.mjs',
+    'protocol/test/contracts.test.mjs', 'protocol/integration/workspace-contract.test.mjs',
+    'e2e/human-im.spec.mjs',
+  ]) assert.equal(excluded(path), true, path);
+  for (const path of [
+    'server/workspace.mjs', 'frontend/public/app.mjs', 'frontend/gateway/index.mjs',
+    'storage/index.mjs', 'protocol/index.mjs', 'connector/mcp-chat.mjs',
+    'scripts/sonar-gate.mjs', 'deploy/windows-bootstrap.ps1', 'frontend/build.mjs',
+  ]) assert.equal(excluded(path), false, path);
+  assert.equal(config['sonar.exclusions'], undefined);
+  assert.equal(config['sonar.sources'], undefined);
+  assert.equal(config['sonar.tests'], undefined);
 });
