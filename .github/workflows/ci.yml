@@ -56,4 +56,6 @@ jobs:
           node-version: '24'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm --prefix protocol ci --ignore-scripts --no-audit --no-fund
-      - run: node scripts/unit-inventory.mjs
+      - name: Validate tracked inventory and enforce strict unit coverage
+        shell: bash
+        run: /usr/bin/git ls-files -z -- '*test.mjs' '*spec.mjs' '*test.ps1' | node scripts/unit-inventory.mjs
