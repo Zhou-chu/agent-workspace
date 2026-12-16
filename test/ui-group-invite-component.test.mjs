@@ -232,7 +232,7 @@ test('a published announcement remains confirmed when refreshing the group fails
   assert.equal(writes,1);
 });
 
-test('contacts failure retries in place and a late response cannot replace a reopened invite form',async t=>{
+for(const failure of ['network','incomplete']) test('invite form retries a '+failure+' contacts response and ignores a retired request',async t=>{
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());
   const doc=dom.window.document;
@@ -246,17 +246,21 @@ test('contacts failure retries in place and a late response cannot replace a reo
     return node;
   };
   let reads=0, invites=0;
+  const contacts=(friends=[])=>({friends,incoming:[],outgoing:[]});
   const stale=Promise.withResolvers(), fresh=Promise.withResolvers();
-  t.after(()=>{stale.resolve({friends:[]});fresh.resolve({friends:[]});});
+  t.after(()=>{stale.resolve(contacts());fresh.resolve(contacts());});
   const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
     field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
     listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
     async api(path){
       if(path==='/api/contacts'){
-        if(++reads===1) throw Error('连接中断');
+        if(++reads===1) {
+          if(failure==='network') throw Error('连接中断');
+          return {incoming:[],outgoing:[]}; // An incomplete HTTP success is not an empty friend list.
+        }
         if(reads===3) return stale.promise;
         if(reads===4) return fresh.promise;
-        return {friends:[{id:'bob',name:'Bob'}]};
+        return contacts([{id:'bob',name:'Bob'}]);
       }
       if(path.endsWith('/announcements')) return {announcements:[]};
       return {role:'member',members:[]};
@@ -272,7 +276,7 @@ test('contacts failure retries in place and a late response cannot replace a reo
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   control('邀请好友').click();
   await settle();
-  assert.match(panel.textContent,/好友列表未加载：连接中断/);
+  assert.match(panel.textContent,failure==='network'?/好友列表未加载：连接中断/:/好友列表未加载：联系人列表无法确认/);
   assert.doesNotMatch(panel.textContent,/正在载入好友/);
   control('重试加载好友').click();
   await settle();
@@ -285,10 +289,10 @@ test('contacts failure retries in place and a late response cannot replace a reo
   control('邀请好友').click(); // discard that request from this view
   control('邀请好友').click(); // start the current read
   assert.equal(reads,4);
-  fresh.resolve({friends:[{id:'carol',name:'Carol'}]});
+  fresh.resolve(contacts([{id:'carol',name:'Carol'}]));
   await settle();
   assert.equal(panel.querySelector('option[value="carol"]').textContent,'Carol');
-  stale.resolve({friends:[{id:'bob',name:'Bob'}]});
+  stale.resolve(contacts([{id:'bob',name:'Bob'}]));
   await settle();
   assert.equal(panel.querySelector('option[value="carol"]').textContent,'Carol');
   assert.equal(panel.querySelector('option[value="bob"]'),null);

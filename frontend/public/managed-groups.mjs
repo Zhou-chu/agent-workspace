@@ -1,3 +1,5 @@
+import {readContactListReceipt} from './chat-model.mjs';
+
 export const mayManageGroup = role => role === 'owner' || role === 'admin';
 export const mayLeaveGroup = role => role === 'admin' || role === 'member';
 
@@ -284,7 +286,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     try {
       const result=await api('/api/contacts');
       if(!current()) return;
-      friends=result.friends;
+      friends=readContactListReceipt(result).friends;
       paint();
       if(opened()) panel.querySelector('select')?.focus();
     } catch(error) {
