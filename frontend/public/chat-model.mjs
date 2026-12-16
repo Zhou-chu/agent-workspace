@@ -71,8 +71,10 @@ export function checkedHistoryCursor(page,cursor) {
   }
   const offset = BigInt(next ?? '0');
   const previousOffset = BigInt(cursor ?? '0');
-  if (offset < previousOffset ||
-    (page.hasMore && (!page.messages.length || offset === previousOffset))) {
+  // An empty page cannot skip unseen messages; a populated page must move forward.
+  const advances = offset > previousOffset;
+  if (offset < previousOffset || advances !== Boolean(page.messages.length) ||
+    (page.hasMore && !advances)) {
     throw new Error('会话分页未能继续，请重试。');
   }
   return next;

@@ -788,3 +788,18 @@ test('message feed uses the next usable display name rather than breaking an ent
   assert.ok(rows[0].day);
   assert.equal(rows[1].presentation.datetime,null);
 });
+
+test('terminal history pages cannot skip unseen messages or repeat a displayed cursor', async () => {
+  const previous = [{id:'retained'}];
+  const cases = [
+    {messages:[],nextCursor:'9',hasMore:false},
+    {messages:[{id:'new'}],nextCursor:'5',hasMore:false},
+    {messages:[{id:'new'}],hasMore:false},
+  ];
+  for (const page of cases) {
+    await assert.rejects(collectRoomPages(async()=>page,'5',previous,()=>true),/分页/);
+    assert.deepEqual(previous,[{id:'retained'}]);
+  }
+  assert.deepEqual(await collectRoomPages(async()=>({messages:[],nextCursor:'0',hasMore:false}),
+    null,[],()=>true),{messages:[],nextCursor:'0',hasMore:false});
+});

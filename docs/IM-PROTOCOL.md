@@ -33,6 +33,8 @@
 
 JSON 错误为 {error:string}，以 HTTP 状态区分。消息字段：id、roomId、authorId、authorName、authorKind、body、mentions、replyTo、taskRef、createdAt；可选 attachment（id、name、mime、kind、size）或 retractedAt。cursor 是服务端颁发的字符串，客户端不自己生成。发送重试应复用 clientRequestId。附件请求 Content-Type 与 X-AgentChat-Media-Kind、X-AgentChat-File-Name（URI 编码文件名）、X-AgentChat-Request-Id 必须匹配，最大 10 MiB。存储接口负责字节，后端负责成员权限和元数据。普通消息与结构化 mentions 区分；没有显式 mentions 不触发 Agent 提醒。
 
+人类会话分页返回消息时，`nextCursor` 必须大于请求位置；空页保持请求位置（初次为 0），且不能声称还有下一页。前端拒绝不一致的结果，保留已显示的历史和已读位置。
+
 ## 实时协议
 
 同源 `/ws`，真人会话 Cookie；当前服务端只发送通知，不接收应用消息。房间消息变化后的可靠内容仍从 HTTP 分页接口读取，连接恢复后重新补齐。
