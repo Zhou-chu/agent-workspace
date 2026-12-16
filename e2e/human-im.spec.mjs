@@ -771,3 +771,54 @@ test('a lost text send receipt preserves the draft and a real retry does not dup
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('a partial room list after reconnect preserves the open group and draft', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const context=await browser.newContext();
+    let socket,connections=0;
+    await context.routeWebSocket(/\/ws$/,route=>{
+      route.connectToServer();
+      socket=route;
+      connections++;
+    });
+    const page=await context.newPage();
+    await login(page,origin,ownerKey);
+    await expect.poll(()=>connections).toBeGreaterThan(0);
+    const group='重连验收小组';
+    await page.getByRole('button',{name:'新建群聊',exact:true}).click();
+    await page.getByLabel('群聊名称').fill(group);
+    await page.getByRole('button',{name:'创建',exact:true}).click();
+    const heading=page.getByRole('heading',{name:group,exact:true});
+    await expect(heading).toBeVisible();
+    const draft='这条消息还没有发送';
+    await page.getByLabel('消息正文').fill(draft);
+
+    const previous=connections;
+    const general=await page.getByRole('button',{name:'General',exact:true}).getAttribute('data-room');
+    let delivered=false;
+    await page.route(origin+'/api/rooms',async route=>{
+      if(connections<=previous||delivered||route.request().method()!=='GET') return route.continue();
+      delivered=true;
+      await route.fulfill({status:200,json:{rooms:[{id:general,name:'General'},{name:'尚未载入的会话'}]}});
+    });
+    const partialResponse=page.waitForResponse(async response=>
+      response.url()===origin+'/api/rooms'&&response.request().method()==='GET'&&
+      (await response.json()).rooms?.some(room=>room.name==='尚未载入的会话'));
+    await socket.close();
+    await (await partialResponse).finished();
+    // Let the reconnect handler consume the HTTP response before reading the view.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(heading).toBeVisible();
+    await expect(page.getByLabel('消息正文')).toHaveValue(draft);
+    await expect(page.getByRole('button',{name:'尚未载入的会话',exact:true})).toHaveCount(0);
+
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await expect(page.locator('.message .body').getByText(draft,{exact:true})).toBeVisible();
+  } finally {
+    try {await browser?.close();}
+    finally {await stop();}
+  }
+});
