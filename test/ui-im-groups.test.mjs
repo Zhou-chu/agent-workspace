@@ -242,7 +242,7 @@ test('managed group UI exercises real admission, roles, announcements and member
   recoveredBob.checked=true;
   failNextInvitation=true;
   submit(recoveredName);
-  await until(()=>doc.body.textContent.includes('群聊已创建，1 个邀请未发出。'),'partial creation feedback');
+  await until(()=>doc.body.textContent.includes('群聊已创建，1 个邀请未确认。'),'partial creation feedback');
   assert.equal(recoveredName.value,'');
   assert.equal(recoveredBob.checked,false);
   await click('补发邀请测试');

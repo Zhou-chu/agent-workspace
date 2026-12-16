@@ -154,7 +154,7 @@ test('group room displays its name and no badge for absent or invalid unread cou
 
 test('group invitation summary distinguishes a created room with partial invite failure',()=>{
   assert.deepEqual(groupInviteSummary([{status:'fulfilled'},{status:'rejected'},{status:'fulfilled'}]),{
-    failed:1,sent:2,notice:'群聊已创建，1 个邀请未发出。可在群成员面板重新邀请。',
+    failed:1,sent:2,notice:'群聊已创建，1 个邀请未确认。可在群成员面板核对后重试。',
   });
   assert.equal(groupInviteSummary([{status:'rejected'},{status:'rejected'}]).sent,0);
 });

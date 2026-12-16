@@ -96,3 +96,20 @@ test('group detail only accepts a usable member snapshot',async()=>{
     assert.throws(()=>readGroupMemberSnapshot(payload),/未确认群成员列表/);
   }
 });
+
+test('initial group invites count only acknowledgments for the requested room and friend',async()=>{
+  const {sendInitialGroupInvites}=await import('../public/managed-groups.mjs');
+  const calls=[];
+  const post=async(path,{userId})=>{
+    calls.push([path,userId]);
+    if(userId==='offline') throw new Error('暂时不可用');
+    if(userId==='incomplete') return {};
+    return {invite:{id:'invite-'+userId,roomId:'group-1',inviterId:'owner',
+      userId:userId==='mismatch'?'other':userId,status:'pending_acceptance'}};
+  };
+  const result=await sendInitialGroupInvites(post,'group-1','owner',['alice','incomplete','mismatch','offline']);
+  assert.equal(result.sent,1);
+  assert.equal(result.failed,3);
+  assert.match(result.notice,/群聊已创建.*3 个邀请未确认/);
+  assert.deepEqual(calls.map(([path,id])=>[path,id]),['alice','incomplete','mismatch','offline'].map(id=>['/api/im/groups/group-1/invites',id]));
+});

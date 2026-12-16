@@ -1,7 +1,7 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
-import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
+import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
@@ -398,10 +398,8 @@ async function chatPage(target, epoch) {
         if (!activeChat()) return;
         if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
         if(managedGroups) {
-          const path='/api/im/groups/'+encodeURIComponent(room.id)+'/invites';
-          const outcomes=await Promise.allSettled(invitees.map(userId=>post(path,{userId})));
+          const {failed,notice}=await sendInitialGroupInvites(post,room.id,state.session.user.id,invitees);
           if(!activeChat()) return;
-          const {failed,notice}=groupInviteSummary(outcomes);
           if(failed) {
             info.textContent=notice;
             name.value='';

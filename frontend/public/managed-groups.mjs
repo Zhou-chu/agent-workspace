@@ -1,4 +1,4 @@
-import {readContactListReceipt} from './chat-model.mjs';
+import {groupInviteSummary,readContactListReceipt} from './chat-model.mjs';
 
 export const mayManageGroup = role => role === 'owner' || role === 'admin';
 export const mayLeaveGroup = role => role === 'admin' || role === 'member';
@@ -37,6 +37,20 @@ const endpoint = '/api/im/groups';
 
 const patch = (api, path, action) => api(path,{method:'PATCH',data:{action}});
 const routeFor = roomId => endpoint+'/'+encodeURIComponent(roomId);
+
+async function sendGroupInvite(post,roomId,inviterId,userId) {
+  const {invite}=await post(routeFor(roomId)+'/invites',{userId})??{};
+  if(typeof invite?.id!=='string'||!invite.id.trim()||invite.roomId!==roomId||
+     invite.inviterId!==inviterId||invite.userId!==userId||
+     !['pending_review','pending_acceptance'].includes(invite.status)) {
+    throw new Error('未确认邀请已发出，请刷新后核对。');
+  }
+}
+
+export async function sendInitialGroupInvites(post,roomId,inviterId,userIds) {
+  const outcomes=await Promise.allSettled(userIds.map(userId=>sendGroupInvite(post,roomId,inviterId,userId)));
+  return groupInviteSummary(outcomes);
+}
 
 const decisionStatus = new Map([
   ['approve','pending_acceptance'], ['reject','rejected'], ['accept','accepted'], ['decline','declined'],
@@ -280,14 +294,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       event.preventDefault();
       const targetId=select.value;
       if(!targetId) return;
-      void execute(send,async()=>{
-        const {invite}=await post(base+'/invites',{userId:targetId})??{};
-        if(typeof invite?.id!=='string'||!invite.id.trim()||invite.roomId!==roomId||
-           invite.inviterId!==userId||invite.userId!==targetId||
-           !['pending_review','pending_acceptance'].includes(invite.status)) {
-          throw new Error('未确认邀请已发出，请刷新后核对。');
-        }
-      },'已发出邀请。',()=>{
+      void execute(send,()=>sendGroupInvite(post,roomId,userId,targetId),'已发出邀请。',()=>{
         selectedFriend='';
         invitationOpen=false;
         paint();

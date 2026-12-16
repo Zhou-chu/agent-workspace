@@ -301,7 +301,7 @@ export function groupInviteSummary(outcomes) {
   return {
     failed,
     sent: outcomes.length - failed,
-    notice: failed ? '群聊已创建，'+failed+' 个邀请未发出。可在群成员面板重新邀请。' : '',
+    notice: failed ? '群聊已创建，'+failed+' 个邀请未确认。可在群成员面板核对后重试。' : '',
   };
 }
 
