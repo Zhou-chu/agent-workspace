@@ -375,17 +375,21 @@ async function chatPage(target, epoch) {
     let friendRequest=0;
     async function loadFriends() {
       const attempt=++friendRequest;
+      const current=()=>activeChat()&&!roomCreate.hidden&&attempt===friendRequest;
       friends.replaceChildren(el('legend',{},'邀请好友'),el('p',{role:'status'},'正在载入好友…'));
       try {
-        const {friends:available}=await api('/api/contacts');
-        if(!activeChat()||attempt!==friendRequest) return;
+        const receipt=await api('/api/contacts');
+        if(!current()) return;
+        const {friends:available}=readContactListReceipt(receipt);
         friends.replaceChildren(el('legend',{},'邀请好友'),
           available.length?el('div',{class:'group-create-choices'},...available.map(friend=>{
             const pick=el('input',{type:'checkbox',name:'group-friend',value:friend.id});
             return el('label',{},pick,el('span',{},friend.name));
           })):el('p',{class:'muted'},'暂无好友，可创建后再邀请。'));
       } catch(error) {
-        if(activeChat()&&attempt===friendRequest) friends.replaceChildren(el('legend',{},'邀请好友'),el('p',{role:'alert'},'未能载入好友：'+error.message));
+        if(current()) friends.replaceChildren(el('legend',{},'邀请好友'),
+          el('p',{role:'alert'},'未能载入好友：'+error.message),
+          button('重试加载好友',()=>{void loadFriends();},{class:'subtle'}));
       }
     }
     const submit = el('button', { type: 'submit', class: 'primary' }, '创建');

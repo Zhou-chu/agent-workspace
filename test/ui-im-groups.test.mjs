@@ -60,7 +60,9 @@ test('managed group UI exercises real admission, roles, announcements and member
   install('setInterval',()=>0);
   install('fetch',async (path,options)=>{
     if(failNextContacts&&path==='/api/contacts'&&options.method==='GET'){
+      const failure=failNextContacts;
       failNextContacts=false;
+      if(failure==='incomplete') return new Response(JSON.stringify({friends:[null],incoming:[],outgoing:[]}));
       return new Response(JSON.stringify({error:'暂时无法读取好友'}),{status:503});
     }
     if(failNextInvitation&&options.method==='POST'&&path.endsWith('/invites')){
@@ -234,11 +236,14 @@ test('managed group UI exercises real admission, roles, announcements and member
   failNextContacts=true;
   await click('新建群聊');
   await until(()=>doc.body.textContent.includes('未能载入好友：暂时无法读取好友'),'friend directory unavailable');
-  await click('新建群聊');
-  await click('新建群聊');
-  const recoveredName=await until(()=>input('群聊名称'),'reopened group form');
+  const recoveredName=await until(()=>input('群聊名称'),'group form remains open');
   recoveredName.value='补发邀请测试';
+  failNextContacts='incomplete';
+  await click('重试加载好友');
+  await until(()=>doc.body.textContent.includes('联系人列表无法确认'),'malformed friend list gets a retry state');
+  await click('重试加载好友');
   const recoveredBob=await until(()=>input('Bob'),'friend list recovered');
+  assert.equal(recoveredName.value,'补发邀请测试');
   recoveredBob.checked=true;
   failNextInvitation=true;
   submit(recoveredName);
