@@ -24,6 +24,25 @@ const SESSION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const HUMAN_TOKEN = /^aw_human_[A-Za-z0-9_-]{43}$/;
 const OWNER_ID = 'owner';
 
+const TASK_NEXT = new Map([
+  ['open',['in_progress','blocked','cancelled']],
+  ['in_progress',['blocked','review_requested','cancelled']],
+  ['blocked',['in_progress','cancelled']],
+  ['review_requested',['accepted','in_progress','cancelled']],
+]);
+
+// Called inside the update transaction, after membership is checked.
+export function planTaskTransition(actor, row, status, expectedVersion, hasUnacceptedDependency) {
+  if (actor.kind!=='human'&&(actor.id!==row.assignee_id||['accepted','cancelled'].includes(status)))
+    reject(403,'Task transition not authorized');
+  if (row.version!==expectedVersion) reject(409,'Task version changed');
+  if (status===row.status) return false;
+  if (!TASK_NEXT.get(row.status)?.includes(status)) reject(409,'Invalid task state transition');
+  if (['in_progress','review_requested'].includes(status)&&hasUnacceptedDependency())
+    reject(409,'A dependency is not yet accepted');
+  return true;
+}
+
 export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -361,15 +380,8 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const row=get('SELECT * FROM tasks WHERE id=?',taskId);
         if (!row) reject(404,'Task not found');
         requireMembership(a,row.room_id);
-        if (me.kind!=='human'&&(me.id!==row.assignee_id||['accepted','cancelled'].includes(status))) reject(403,'Task transition not authorized');
-        if (row.version!==expectedVersion) reject(409,'Task version changed');
-        if (status===row.status) return task(row);
-        const next = {open:['in_progress','blocked','cancelled'],in_progress:['blocked','review_requested','cancelled'],
-          blocked:['in_progress','cancelled'],review_requested:['accepted','in_progress','cancelled']};
-        if (!next[row.status]?.includes(status)) reject(409,'Invalid task state transition');
-        if (['in_progress','review_requested'].includes(status) && get(`SELECT 1 FROM task_dependencies d
-          JOIN tasks pre ON pre.id=d.dependency_id WHERE d.task_id=? AND pre.status<>'accepted'`,taskId))
-          reject(409,'A dependency is not yet accepted');
+        if (!planTaskTransition(me,row,status,expectedVersion,()=>get(`SELECT 1 FROM task_dependencies d
+          JOIN tasks pre ON pre.id=d.dependency_id WHERE d.task_id=? AND pre.status<>'accepted'`,taskId))) return task(row);
         run('UPDATE tasks SET status=?,version=version+1 WHERE id=? AND version=?',status,taskId,expectedVersion);
         return task(get('SELECT * FROM tasks WHERE id=?',taskId));
       });

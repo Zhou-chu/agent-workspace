@@ -55,6 +55,7 @@
   "test/mcp-chat.test.mjs": "integration",
   "test/session-binding-policy-unit.test.mjs": "unit",
   "test/sonar-gate.test.mjs": "unit",
+  "test/task-transition-unit.test.mjs": "unit",
   "test/ui-group-invite-component.test.mjs": "component",
   "test/ui-im-contacts.test.mjs": "integration",
   "test/ui-im-groups.test.mjs": "integration",
