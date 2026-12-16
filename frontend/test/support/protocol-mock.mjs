@@ -1,4 +1,6 @@
 // Test-only transport. No credentials, backend, persistence or fallback network.
+export const fixtureOrigin = 'https://agentchat-fixture.invalid';
+
 export function createProtocolMock(fixtures,{empty=false}={}) {
   const session=fixtures.Session;
   const roomPath='/api/rooms/'+encodeURIComponent(fixtures.RealtimeEvent.roomId);
@@ -16,8 +18,8 @@ export function createProtocolMock(fixtures,{empty=false}={}) {
     setUnavailable(value){unavailable=value;},
     setHistoryResponse(producer){historyResponse=producer;},
     async fetch(path,{method='GET'}={}) {
-      const url=new URL(path,'http://fixture.local');
-      if(url.origin!=='http://fixture.local'||!((method==='GET'&&reads.has(url.pathname))||(method==='POST'&&url.pathname===readPath))){
+      const url=new URL(path,fixtureOrigin);
+      if(url.origin!==fixtureOrigin||!((method==='GET'&&reads.has(url.pathname))||(method==='POST'&&url.pathname===readPath))){
         throw new Error(`Unhandled frontend fixture ${method} ${path}`);
       }
       if(expired) return Response.json(fixtures.Error,{status:401});
@@ -26,9 +28,14 @@ export function createProtocolMock(fixtures,{empty=false}={}) {
       if(url.pathname==='/api/rooms') return Response.json(fixtures.Rooms);
       if(url.pathname===membersPath) return Response.json(fixtures.RoomMembers);
       if(url.pathname===readPath) return Response.json(fixtures.ReadReceipt);
-      if(historyResponse) return Response.json(historyResponse(url.searchParams.get('after')));
-      return Response.json(empty
-        ? {messages:[],nextCursor:url.searchParams.get('after')??'0',hasMore:false}
+      const after=url.searchParams.get('after');
+      if(historyResponse) return Response.json(historyResponse(after));
+      const cursor=after??'0';
+      if(!/^[0-9]{1,16}$/.test(cursor)||!Number.isSafeInteger(Number(cursor))) {
+        return Response.json({error:'Invalid pagination'},{status:400});
+      }
+      return Response.json(empty||Number(cursor)>=Number(fixtures.MessagePage.nextCursor)
+        ? {messages:[],nextCursor:cursor,hasMore:false}
         : fixtures.MessagePage);
     },
     connect(url) {

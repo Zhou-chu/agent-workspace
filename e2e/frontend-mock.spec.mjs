@@ -2,9 +2,8 @@ import { chromium, expect, test } from '@playwright/test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { createProtocolMock } from '../frontend/test/support/protocol-mock.mjs';
+import { createProtocolMock, fixtureOrigin } from '../frontend/test/support/protocol-mock.mjs';
 
-const fixtureOrigin='http://fixture.local';
 const fixtures=JSON.parse(readFileSync(new URL('../protocol/fixtures.json',import.meta.url),'utf8'));
 const rooms={rooms:[{...fixtures.Rooms.rooms[0],id:'general',managed:false}]};
 const browserFixtures={...fixtures,Rooms:rooms,Session:{...fixtures.Session,managedGroups:false}};

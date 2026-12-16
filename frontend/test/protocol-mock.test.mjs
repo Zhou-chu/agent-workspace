@@ -67,3 +67,19 @@ test('frontend protocol mock fails closed for unmodelled endpoints instead of fe
   const {api}=createApiClient({fetchImpl:mock.fetch});
   await assert.rejects(api('/api/typo'),/Unhandled frontend fixture GET \/api\/typo/);
 });
+
+test('fixture reconnect at or after the last message returns an empty, stationary page', async()=>{
+  const mock=createProtocolMock(fixtures);
+  const {api}=createApiClient({fetchImpl:mock.fetch});
+  assert.deepEqual(await api(path+'?after=6'),fixtures.MessagePage);
+  for(const cursor of ['7','8','9007199254740991']) {
+    assert.deepEqual(await api(path+'?after='+cursor),{messages:[],nextCursor:cursor,hasMore:false});
+  }
+  await assert.rejects(api(path+'?after=not-a-cursor'),{status:400});
+});
+
+test('the fixture accepts its HTTPS origin without contacting it', async()=>{
+  const mock=createProtocolMock(fixtures);
+  const response=await mock.fetch('https://agentchat-fixture.invalid/api/rooms');
+  assert.deepEqual(await response.json(),fixtures.Rooms);
+});
