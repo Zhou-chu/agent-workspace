@@ -90,6 +90,7 @@ test('an announcement receipt never erases text typed for the next announcement'
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());
   const doc=dom.window.document, announcements=[], sendRequests=[];
+  let newsOverride;
   const owner={id:'owner',displayName:'Owner',role:'owner'};
   function el(tag,attrs={},...children){
     const node=doc.createElement(tag);
@@ -103,7 +104,7 @@ test('an announcement receipt never erases text typed for the next announcement'
     field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '10:00',
     listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
     async api(path) {
-      if(path.endsWith('/announcements')) return {announcements:[...announcements]};
+      if(path.endsWith('/announcements')) return newsOverride??{announcements:[...announcements]};
       if(path.endsWith('/invites')) return {invites:[]};
       return {role:'owner',members:[owner]};
     },
@@ -115,7 +116,7 @@ test('an announcement receipt never erases text typed for the next announcement'
         resolve({announcement:announcements[0]});
       }}));
     }};
-  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  const {panel,refresh,open}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
   doc.body.append(panel);panel.hidden=false;await refresh();
   const field=()=>panel.querySelector('textarea');
   const edit=text=>{field().value=text;field().dispatchEvent(new dom.window.Event('input',{bubbles:true}));};
@@ -136,6 +137,19 @@ test('an announcement receipt never erases text typed for the next announcement'
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(field().value,'应该保留的草稿');
   assert.match(panel.textContent,/未确认群公告/);
+
+  newsOverride={}; // HTTP success, but the service omitted the announcements.
+  await refresh();
+  assert.match(panel.textContent,/群聊信息未刷新/);
+  panel.hidden=true;
+  panel.hidden=false;
+  await open();
+  assert.equal(field().value,'应该保留的草稿');
+  assert.match(panel.textContent,/第一条公告/);
+  newsOverride={announcements:[]};
+  await refresh();
+  assert.doesNotMatch(panel.textContent,/群聊信息未刷新|第一条公告/);
+  assert.match(panel.textContent,/暂无公告/);
 });
 
 test('a wrong invite receipt does not open a room, and a confirmed decision cannot be repeated',async t=>{

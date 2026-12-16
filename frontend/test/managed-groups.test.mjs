@@ -71,3 +71,14 @@ test('invite reads preserve empty and forward-compatible lists but reject incomp
     assert.throws(()=>readGroupInviteList(payload),/未确认群聊邀请列表/);
   }
 });
+
+test('announcement reads distinguish a confirmed empty list from an incomplete refresh', async()=>{
+  const {readGroupAnnouncementList}=await import('../public/managed-groups.mjs');
+  const rows=[{id:'notice-1',authorId:'owner',text:'会议改到下午',createdAt:'2026-12-16T00:00:00Z'}];
+  assert.equal(readGroupAnnouncementList({announcements:rows}),rows);
+  assert.deepEqual(readGroupAnnouncementList({announcements:[]}),[]);
+  for(const payload of [null, {}, {announcements:{}}, {announcements:[null]},
+    {announcements:[...rows,{id:'notice-2',authorId:'owner'}]}]) {
+    assert.throws(()=>readGroupAnnouncementList(payload),/未确认群公告列表/);
+  }
+});

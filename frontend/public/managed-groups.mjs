@@ -53,6 +53,15 @@ export function readGroupInviteList(response) {
   return rows;
 }
 
+export function readGroupAnnouncementList(response) {
+  const rows=response?.announcements;
+  if(!Array.isArray(rows) || rows.some(row=>!row ||
+    !['id','authorId','text'].every(key=>typeof row[key]==='string' && row[key].trim()))) {
+    throw new Error('未确认群公告列表，请刷新后重试。');
+  }
+  return rows;
+}
+
 export function confirmGroupInviteDecision(response, expected, action) {
   const invite=response?.invite;
   const status=decisionStatus.get(action);
@@ -366,12 +375,13 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       const previous=JSON.stringify([details,announcements,queue]);
       const [next,news]=await Promise.all([api(base),api(base+'/announcements')]);
       if(!opened()) return;
+      const nextAnnouncements=readGroupAnnouncementList(news);
       const pending=mayManageGroup(next.role)?readGroupInviteList(await api(base+'/invites')):[];
       if(!opened()||queued) return;
       loadError.textContent='';
       retryLoad.hidden=true;
       details=next;
-      announcements=news.announcements;
+      announcements=nextAnnouncements;
       queue=pending.filter(invite=>invite.status==='pending_review');
       if(previous!==JSON.stringify([details,announcements,queue])||!body.childElementCount) paint();
     } catch(error) {
