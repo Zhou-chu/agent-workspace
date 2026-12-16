@@ -502,3 +502,28 @@ export function createRoomViewCache() {
     clear: () => rooms.clear(),
   };
 }
+
+// A room view owns one history request at a time. A reconnect resync
+// supersedes any queued append, and a retired view cannot start more work.
+export function createHistoryRefreshQueue({ active, modern, hasMore, load }) {
+  let pending = false;
+  let queued = null;
+  return async function refresh(explicit = false, fromStart = false) {
+    if (!active()) return;
+    if (pending) {
+      if (fromStart) queued = 'resync';
+      else if (modern && queued === null) queued = 'append';
+      return;
+    }
+    if (!explicit && hasMore()) return;
+    pending = true;
+    try {
+      await load(explicit, fromStart);
+    } finally {
+      pending = false;
+      const next = queued;
+      queued = null;
+      if (next !== null) void refresh(true, next === 'resync');
+    }
+  };
+}

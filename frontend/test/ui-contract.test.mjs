@@ -936,3 +936,91 @@ test('purging a room invalidates all old views without touching a different room
   assert.equal(other.isCurrent(), false);
   assert.equal(reopened.isCurrent(), false);
 });
+
+test('history refresh coalesces appends and gives a full resync priority', async () => {
+  const calls = [];
+  let finish;
+  const refresh = chatModel.createHistoryRefreshQueue({
+    active: () => true,
+    modern: true,
+    hasMore: () => true,
+    load: async (...args) => {
+      calls.push(args);
+      if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
+    },
+  });
+  await refresh();
+  assert.deepEqual(calls, []);
+  const first = refresh(true);
+  await refresh();
+  await refresh(true, true);
+  await refresh();
+  assert.deepEqual(calls, [[true, false]]);
+  finish();
+  await first;
+  assert.deepEqual(calls, [[true, false], [true, true]]);
+});
+
+test('finished history from a retired view cannot drain an old queue', async () => {
+  let active = true;
+  let finish;
+  const calls = [];
+  const refresh = chatModel.createHistoryRefreshQueue({
+    active: () => active,
+    modern: true,
+    hasMore: () => false,
+    load: (...args) => {
+      calls.push(args);
+      return new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const first = refresh();
+  await refresh(true, true);
+  active = false;
+  finish();
+  await first;
+  await refresh(true);
+  assert.deepEqual(calls, [[false, false]]);
+});
+
+test('busy legacy history ignores redundant append requests but honors an explicit resync', async () => {
+  const calls = [];
+  let finish;
+  const refresh = chatModel.createHistoryRefreshQueue({
+    active: () => true,
+    modern: false,
+    hasMore: () => false,
+    load: async (...args) => {
+      calls.push(args);
+      if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const first = refresh();
+  await refresh(true);
+  finish();
+  await first;
+  assert.deepEqual(calls, [[false, false]]);
+  await refresh(true, true);
+  assert.deepEqual(calls, [[false, false], [true, true]]);
+});
+
+test('several live notifications during history loading schedule just one append', async () => {
+  const calls = [];
+  let finish;
+  const refresh = chatModel.createHistoryRefreshQueue({
+    active: () => true,
+    modern: true,
+    hasMore: () => false,
+    load: async (...args) => {
+      calls.push(args);
+      if (calls.length === 1) await new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const first = refresh();
+  await refresh();
+  await refresh();
+  await refresh();
+  finish();
+  await first;
+  assert.deepEqual(calls, [[false, false], [true, false]]);
+});

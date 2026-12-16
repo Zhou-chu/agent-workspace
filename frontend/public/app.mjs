@@ -1,4 +1,4 @@
-import { createAttachmentSender, createRoomViewCache, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -9,7 +9,7 @@ const {api,post,uploadAttachment}=createApiClient();
 const root = document.querySelector('main');
 const state = {
   page: 'chat', session: null, rooms: [], roomId: null, thread: null, mobile: false,
-  cursor: null, items: [], hasMore: false, epoch: 0, pending: false,
+  cursor: null, items: [], hasMore: false, epoch: 0,
 };
 const navigation = [
   ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
@@ -454,7 +454,6 @@ async function chatPage(target, epoch) {
     state.items = [];
     state.cursor = null;
     state.hasMore = false;
-    state.pending = false;
     chat.dataset.mobile = state.mobile ? 'conversation' : 'rooms';
     paintRooms();
     state.tick=state.sync=state.refreshManagedGroup=undefined;
@@ -608,8 +607,6 @@ async function chatPage(target, epoch) {
       } else if (closeToBottom) feed.scrollTop = feed.scrollHeight;
       else feed.scrollTop = before;
     }
-    let syncQueued=false;
-    let appendQueued=false;
     let renderedCursor=null, renderedCount=0;
     const acknowledgeRead=createReadAcknowledger({
       visibleCursor:()=>visibleReadCursor({
@@ -630,11 +627,10 @@ async function chatPage(target, epoch) {
       renderedCount=state.items.length;
       void acknowledgeRead();
     }
-    async function refresh(explicit = false, fromStart = false) {
-      if(marker!==state.epoch) return;
-      if(state.pending) {syncQueued ||= fromStart;appendQueued ||= !fromStart&&modern;return;}
-      if(!explicit && state.hasMore) return;
-      state.pending=true;
+    const refresh = createHistoryRefreshQueue({
+      active: () => marker === state.epoch, modern, hasMore: () => state.hasMore, load: loadHistory,
+    });
+    async function loadHistory(explicit, fromStart) {
       const query = new URLSearchParams({ limit: '60' });
       if (!fromStart && state.cursor != null) query.set('after', state.cursor);
       if (thread) query.set('thread', thread.id);
@@ -674,11 +670,6 @@ async function chatPage(target, epoch) {
         if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
         info.dataset.error = 'refresh';
         info.textContent = `消息未刷新：${error.message}`;
-      } finally {
-        if(marker===state.epoch) {
-          state.pending=false;
-          if(syncQueued||appendQueued){const restart=syncQueued;syncQueued=appendQueued=false;void refresh(true,restart);}
-        }
       }
     }
     const mediaStatus=notice('status');
