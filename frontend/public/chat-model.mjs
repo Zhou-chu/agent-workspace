@@ -326,11 +326,13 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
   let terminal = false;
   let stopRequested = false;
   let timer;
+  let finishTimer;
   const chunks = [];
   const release = () => {
     if (terminal) return false;
     terminal = true;
     if (timer !== undefined) cancelTimer(timer);
+    if (finishTimer !== undefined) cancelTimer(finishTimer);
     for (const track of stream.getTracks()) track.stop();
     return true;
   };
@@ -341,8 +343,12 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
     recorder.stop();
   };
   const stop = () => {
-    if (terminal) return;
-    try { stopRecorder(); } catch { fail(); }
+    if (terminal || finishTimer !== undefined) return;
+    try {
+      stopRecorder();
+      // A suspended or stalled recorder may not deliver its final stop event.
+      if (!terminal) finishTimer = schedule(fail, 5_000);
+    } catch { fail(); }
   };
   try {
     recorder.addEventListener('dataavailable', ({data}) => {

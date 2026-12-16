@@ -815,8 +815,9 @@ test('voice timeout does not issue another stop while the manual stop event is p
     schedule: callback => { timer = callback; return 1; }, cancelTimer: () => {},
     onReady: () => receipts++, onError: assert.fail,
   });
+  const durationLimit = timer;
   capture.stop();
-  timer();
+  durationLimit();
   recorder.state = 'inactive';
   recorder.dispatchEvent(new Event('stop'));
   assert.deepEqual({stopCalls, released, receipts}, {stopCalls:1, released:1, receipts:1});
@@ -830,4 +831,27 @@ test('voice setup failure releases acquired tracks before recording starts', () 
     schedule: assert.fail, cancelTimer: assert.fail, onReady: assert.fail, onError: assert.fail,
   }), /recorder unavailable/);
   assert.equal(released, 1);
+});
+
+test('a recorder that never finishes stopping releases the microphone and ignores late audio', () => {
+  const recorder = new EventTarget();
+  recorder.state = 'inactive';
+  recorder.start = () => { recorder.state = 'recording'; };
+  recorder.stop = () => { recorder.state = 'inactive'; };
+  const timers = new Map();
+  let sequence = 0, released = 0, errors = 0;
+  const capture = beginVoiceCapture({
+    recorder, stream: {getTracks: () => [{stop: () => released++}]},
+    schedule(callback, delay) { timers.set(++sequence, {callback, delay}); return sequence; },
+    cancelTimer: id => timers.delete(id),
+    onReady: assert.fail, onError: () => errors++,
+  });
+  capture.stop();
+  const finishing = [...timers.values()].find(({delay}) => delay === 5000);
+  assert.ok(finishing, 'the pending stop has a bounded completion window');
+  finishing.callback();
+  recorder.dispatchEvent(new MessageEvent('dataavailable', {data:{size:4}}));
+  recorder.dispatchEvent(new Event('stop'));
+  capture.cancel();
+  assert.deepEqual({released, errors, timers:timers.size}, {released:1, errors:1, timers:0});
 });
