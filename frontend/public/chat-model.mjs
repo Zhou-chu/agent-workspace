@@ -319,6 +319,7 @@ export function isSendShortcut(event, disabled) {
 // Treat error, cancellation and successful completion as exclusive outcomes.
 export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onReady, onError}) {
   let terminal = false;
+  let stopRequested = false;
   let timer;
   const chunks = [];
   const release = () => {
@@ -330,20 +331,22 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
   };
   const fail = () => { if (release()) onError(); };
   const stopRecorder = () => {
-    if (recorder.state !== 'inactive') recorder.stop();
+    if (stopRequested || recorder.state === 'inactive') return;
+    stopRequested = true;
+    recorder.stop();
   };
   const stop = () => {
     if (terminal) return;
     try { stopRecorder(); } catch { fail(); }
   };
-  recorder.addEventListener('dataavailable', ({data}) => {
-    if (!terminal && data.size) chunks.push(data);
-  });
-  recorder.addEventListener('error', fail);
-  recorder.addEventListener('stop', () => {
-    if (release()) onReady(chunks);
-  });
   try {
+    recorder.addEventListener('dataavailable', ({data}) => {
+      if (!terminal && data.size) chunks.push(data);
+    });
+    recorder.addEventListener('error', fail);
+    recorder.addEventListener('stop', () => {
+      if (release()) onReady(chunks);
+    });
     recorder.start();
     if (!terminal) timer = schedule(stop, 120_000);
   } catch (error) {

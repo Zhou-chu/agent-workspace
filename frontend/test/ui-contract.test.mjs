@@ -803,3 +803,31 @@ test('terminal history pages cannot skip unseen messages or repeat a displayed c
   assert.deepEqual(await collectRoomPages(async()=>({messages:[],nextCursor:'0',hasMore:false}),
     null,[],()=>true),{messages:[],nextCursor:'0',hasMore:false});
 });
+
+test('voice timeout does not issue another stop while the manual stop event is pending', () => {
+  const recorder = new EventTarget();
+  recorder.state = 'inactive';
+  recorder.start = () => { recorder.state = 'recording'; };
+  let stopCalls = 0, timer, released = 0, receipts = 0;
+  recorder.stop = () => { stopCalls++; };
+  const capture = beginVoiceCapture({
+    recorder, stream: {getTracks: () => [{stop: () => released++}]},
+    schedule: callback => { timer = callback; return 1; }, cancelTimer: () => {},
+    onReady: () => receipts++, onError: assert.fail,
+  });
+  capture.stop();
+  timer();
+  recorder.state = 'inactive';
+  recorder.dispatchEvent(new Event('stop'));
+  assert.deepEqual({stopCalls, released, receipts}, {stopCalls:1, released:1, receipts:1});
+});
+
+test('voice setup failure releases acquired tracks before recording starts', () => {
+  let released = 0;
+  assert.throws(() => beginVoiceCapture({
+    recorder: {addEventListener() { throw Error('recorder unavailable'); }, start: assert.fail},
+    stream: {getTracks: () => [{stop: () => released++}]},
+    schedule: assert.fail, cancelTimer: assert.fail, onReady: assert.fail, onError: assert.fail,
+  }), /recorder unavailable/);
+  assert.equal(released, 1);
+});
