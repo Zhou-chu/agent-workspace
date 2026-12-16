@@ -172,7 +172,12 @@ export function readContactListReceipt(receipt) {
 }
 
 export function createContactSearch({active,lookup,render,report,setBusy,clear}) {
-  let keyword='', request=0, submission=0;
+  let keyword='', request=0, busy=false;
+  const updateBusy=value=>{
+    if(busy===value) return;
+    busy=value;
+    setBusy(value);
+  };
   async function load(value) {
     const attempt=++request;
     const current=()=>attempt===request&&active();
@@ -181,13 +186,15 @@ export function createContactSearch({active,lookup,render,report,setBusy,clear})
       if(current()) render(people);
     } catch(error) {
       if(current()) report(error);
+    } finally {
+      // Refresh can supersede submit. Only the current lookup releases the form.
+      if(attempt===request) updateBusy(false);
     }
   }
   function reset() {
     keyword='';
     request++;
-    submission++;
-    setBusy(false);
+    updateBusy(false);
     clear();
   }
   return {
@@ -198,11 +205,9 @@ export function createContactSearch({active,lookup,render,report,setBusy,clear})
       const next=value.trim();
       if(!next||!active()) return;
       keyword=next;
-      const attempt=++submission;
       clear();
-      setBusy(true);
-      try { await load(next); }
-      finally { if(attempt===submission) setBusy(false); }
+      updateBusy(true);
+      await load(next);
     },
   };
 }

@@ -83,3 +83,32 @@ test('contact list receipt rejects missing or conflicting relationship groups',(
     assert.throws(()=>chat.readContactListReceipt(receipt),/联系人列表无法确认/);
   }
 });
+
+test('a realtime refresh owns the search busy state after it supersedes a manual lookup',async()=>{
+  const h=setup();
+  const manual=h.search.submit('Alice');
+  const refresh=h.search.refresh();
+  assert.deepEqual(h.calls.map(call=>call.keyword),['Alice','Alice']);
+  h.calls[0].resolve(['previous relationship']);
+  await manual;
+  assert.deepEqual(h.rendered,[]);
+  assert.deepEqual(h.busy,[true]);
+  h.calls[1].resolve(['current relationship']);
+  await refresh;
+  assert.deepEqual(h.busy,[true,false]);
+  assert.deepEqual(h.rendered,[['current relationship']]);
+});
+
+test('a current refresh failure releases the form even while the obsolete manual request is pending',async()=>{
+  const h=setup();
+  const manual=h.search.submit('Alice');
+  const refresh=h.search.refresh();
+  h.calls[1].reject(new Error('current failure'));
+  await refresh;
+  assert.deepEqual(h.busy,[true,false]);
+  assert.deepEqual(h.errors,['current failure']);
+  h.calls[0].reject(new Error('obsolete failure'));
+  await manual;
+  assert.deepEqual(h.busy,[true,false]);
+  assert.deepEqual(h.errors,['current failure']);
+});
