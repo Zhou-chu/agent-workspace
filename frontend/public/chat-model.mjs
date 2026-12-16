@@ -474,3 +474,31 @@ export function applyRoomSnapshot(state, next, {purge,save}) {
   save(state.roomId ?? '');
   return true;
 }
+
+// Leave/logout retires the view objects themselves, so late callbacks from an
+// old conversation cannot write scroll state into a newly opened view.
+export function createRoomViewCache() {
+  const rooms = new Map();
+  return {
+    open(roomId, threadId = null) {
+      let views = rooms.get(roomId);
+      if (!views) rooms.set(roomId, views = new Map());
+      let view = views.get(threadId);
+      if (!view) {
+        let scroll;
+        view = {
+          draft: { body: '', mentions: new Set(), replyTo: threadId, retry: null },
+          isCurrent: () => rooms.get(roomId) === views,
+          scroll: () => scroll,
+          saveScroll(position) {
+            if (view.isCurrent()) scroll = position ?? undefined;
+          },
+        };
+        views.set(threadId, view);
+      }
+      return view;
+    },
+    purge: roomId => rooms.delete(roomId),
+    clear: () => rooms.clear(),
+  };
+}

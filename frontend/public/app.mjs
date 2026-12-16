@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, createRoomViewCache, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -20,8 +20,7 @@ const storage = {
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* UI remains usable */ } },
 };
 const themes = ['system', 'light', 'dark'];
-const feedPositions = new Map();
-const drafts = new Map();
+const roomViews = createRoomViewCache();
 const pendingRetractions = new Map();
 let theme = storage.get('workspace.theme');
 if (!themes.includes(theme)) theme = 'system';
@@ -64,11 +63,7 @@ const realtime=createImConnection({
 function startRealtime() {
   if(state.session?.imRealtime&&typeof WebSocket==='function') realtime.start();
 }
-function purgeRoomView(id) {
-  const path='/api/rooms/'+encodeURIComponent(id)+'/';
-  for(const key of drafts.keys()) if(key.startsWith(path)) drafts.delete(key);
-  for(const key of feedPositions.keys()) if(key.startsWith(path)) feedPositions.delete(key);
-}
+const purgeRoomView = roomViews.purge;
 function discardCachedGroup(id) {
   purgeRoomView(id);
   if(state.roomId===id) {
@@ -94,8 +89,7 @@ function mountLogin(text = '') {
   state.rooms = [];
   state.roomId = null;
   state.thread = null;
-  feedPositions.clear();
-  drafts.clear();
+  roomViews.clear();
   pendingRetractions.clear();
   state.mobile = false;
   const info = notice('alert');
@@ -454,10 +448,9 @@ async function chatPage(target, epoch) {
     const managed = managedGroups&&room?.managed===true;
     const roomPath = '/api/rooms/' + encodeURIComponent(state.roomId ?? '');
     const path = roomPath + '/messages';
-    const viewKey = roomPath + '/' + (thread?.id ?? '');
+    const view = roomViews.open(state.roomId, thread?.id ?? null);
     let restoreScroll = true;
-    const draft = drafts.get(viewKey) ?? { body: '', mentions: new Set(), replyTo: thread?.id ?? null, retry: null };
-    drafts.set(viewKey, draft);
+    const {draft} = view;
     state.items = [];
     state.cursor = null;
     state.hasMore = false;
@@ -471,8 +464,7 @@ async function chatPage(target, epoch) {
     const feed = el('ol', { class: 'feed', 'aria-label': direct?'私聊消息':'群聊消息', tabindex: '0', onscroll: () => {
       void acknowledgeRead();
       if (!restoreScroll) {
-        if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16) feedPositions.delete(viewKey);
-        else feedPositions.set(viewKey, feed.scrollTop);
+        view.saveScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16 ? null : feed.scrollTop);
       }
     } });
     const input = el('textarea', { 'aria-label': '消息正文', placeholder: '写一条消息…', maxlength: '10000', required: '', rows: '2',
@@ -611,7 +603,7 @@ async function chatPage(target, epoch) {
         [...(replacement?.querySelectorAll('button') ?? [])].find(node => node.getAttribute('aria-label') === focusedAction)?.focus({ preventScroll: true });
       }
       if (restoreScroll) {
-        feed.scrollTop = feedPositions.get(viewKey) ?? feed.scrollHeight;
+        feed.scrollTop = view.scroll() ?? feed.scrollHeight;
         restoreScroll = false;
       } else if (closeToBottom) feed.scrollTop = feed.scrollHeight;
       else feed.scrollTop = before;
@@ -798,7 +790,7 @@ async function chatPage(target, epoch) {
         requireTextSendReceipt(await post(path, attempt.payload), room.id);
         // Persist the receipt against the originating draft, not the lifespan of
         // the composer that submitted it. Removed rooms and sessions own no draft.
-        if (drafts.get(viewKey) !== draft) return;
+        if (!view.isCurrent()) return;
         const cleared = completeDraftSend(draft, attempt.receipt, thread?.id ?? null);
         await state.finishVisibleSend?.(draft, cleared);
       } catch (error) {
@@ -861,7 +853,7 @@ async function chatPage(target, epoch) {
       el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
     chat.append(conversation);
     state.finishVisibleSend = async (owner, cleared) => {
-      if (owner !== draft || marker !== state.epoch || drafts.get(viewKey) !== draft) return;
+      if (owner !== draft || marker !== state.epoch || !view.isCurrent()) return;
       if (cleared) {
         input.value = draft.body;
         setMentionPicker(false);

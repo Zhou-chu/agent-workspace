@@ -896,3 +896,43 @@ test('a partial reconnect response cannot purge the selected group before a vali
   assert.deepEqual(purged,['planning']);
   assert.deepEqual(saved,['general']);
 });
+
+test('room view cache keeps draft, reply and scroll separate across rooms and threads', () => {
+  const cache = chatModel.createRoomViewCache();
+  const room = cache.open('group/a');
+  const thread = cache.open('group/a', 'message/1');
+  room.draft.body = 'group draft';
+  thread.draft.body = 'thread draft';
+  room.saveScroll(0);
+  thread.saveScroll(42);
+  assert.equal(cache.open('group/a').draft, room.draft);
+  assert.equal(cache.open('group/a', 'message/1').draft.replyTo, 'message/1');
+  assert.equal(cache.open('group/a', 'message/1').draft.body, 'thread draft');
+  assert.equal(cache.open('group/a').scroll(), 0);
+  assert.equal(cache.open('group/a', 'message/1').scroll(), 42);
+  assert.equal(cache.open('group/a2').scroll(), undefined);
+  thread.saveScroll(null);
+  assert.equal(thread.scroll(), undefined);
+});
+
+test('purging a room invalidates all old views without touching a different room', () => {
+  const cache = chatModel.createRoomViewCache();
+  const open = cache.open('group/a');
+  const thread = cache.open('group/a', 'message/1');
+  const other = cache.open('group/a2');
+  other.draft.body = 'keep';
+  thread.draft.body = 'forget';
+  cache.purge('group/a');
+  assert.equal(open.isCurrent(), false);
+  assert.equal(thread.isCurrent(), false);
+  thread.saveScroll(99);
+  const reopened = cache.open('group/a', 'message/1');
+  assert.equal(reopened.isCurrent(), true);
+  assert.equal(reopened.draft.body, '');
+  assert.equal(reopened.scroll(), undefined);
+  assert.equal(other.isCurrent(), true);
+  assert.equal(other.draft.body, 'keep');
+  cache.clear();
+  assert.equal(other.isCurrent(), false);
+  assert.equal(reopened.isCurrent(), false);
+});
