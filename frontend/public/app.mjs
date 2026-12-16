@@ -1,4 +1,4 @@
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -282,11 +282,11 @@ function contactsPanel(active, openDirect) {
 }
 
 async function chatPage(target, epoch) {
-  const loaded = await api('/api/rooms');
+  const loaded = readRoomListReceipt(await api('/api/rooms'));
   if (epoch !== state.epoch) return;
-  const loadedIds=new Set(loaded.rooms.map(room=>room.id));
+  const loadedIds=new Set(loaded.map(room=>room.id));
   for(const room of state.rooms) if(room.managed===true&&!loadedIds.has(room.id)) purgeRoomView(room.id);
-  state.rooms = loaded.rooms;
+  state.rooms = loaded;
   state.roomId = chooseRoom(state.rooms, state.roomId ?? storage.get('workspace.room'));
   const roomRows = el('div', { class: 'room-rows' });
   const roomHead = el('div', { class: 'room-section-head' });
@@ -344,7 +344,7 @@ async function chatPage(target, epoch) {
   }
   const refreshRooms=createRoomRefresher({
     active:()=>activeChat()&&modern,
-    load:async()=>(await api('/api/rooms')).rooms,
+    load:async()=>readRoomListReceipt(await api('/api/rooms')),
     apply:next=>{
       if(JSON.stringify(next)===JSON.stringify(state.rooms)) return;
       if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {

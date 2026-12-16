@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as chatModel from '../public/chat-model.mjs';
 import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
@@ -854,4 +855,44 @@ test('a recorder that never finishes stopping releases the microphone and ignore
   recorder.dispatchEvent(new Event('stop'));
   capture.cancel();
   assert.deepEqual({released, errors, timers:timers.size}, {released:1, errors:1, timers:0});
+});
+
+test('room snapshots preserve legacy, modern and empty lists without guessing missing identities',()=>{
+  const rooms=[
+    {id:'general',name:'General'},
+    {id:'planning',name:'Planning',kind:'group',managed:true,unread:2,extra:true},
+    {id:'direct-1',name:'Mei',kind:'direct',peer:{id:'mei',name:'Mei'},unread:0},
+  ];
+  assert.deepEqual(chatModel.readRoomListReceipt({rooms}),rooms);
+  assert.deepEqual(chatModel.readRoomListReceipt({rooms:[]}),[]);
+  for(const invalid of [
+    {}, {rooms:[null]}, {rooms:[{name:'Missing id'}]}, {rooms:[{id:'',name:'Room'}]},
+    {rooms:[{id:'a'}]}, {rooms:[rooms[0],rooms[0]]}, {rooms:[{...rooms[1],managed:'true'}]},
+    {rooms:[{...rooms[1],unread:-1}]}, {rooms:[{...rooms[1],kind:'other'}]},
+    {rooms:[{...rooms[2],peer:{name:'Missing id'}}]},
+  ]) assert.throws(()=>chatModel.readRoomListReceipt(invalid),/会话列表无法确认/);
+});
+
+test('a partial reconnect response cannot purge the selected group before a valid refresh',async()=>{
+  const present={id:'planning',name:'Planning',managed:true};
+  const fallback={id:'general',name:'General'};
+  const state={rooms:[present,fallback],roomId:present.id,thread:{id:'topic'},mobile:true};
+  const purged=[],saved=[];
+  let response={rooms:[fallback,{name:'Incomplete room'}]};
+  const refresh=createRoomRefresher({
+    active:()=>true,
+    load:async()=>chatModel.readRoomListReceipt(response),
+    apply:rooms=>applyRoomSnapshot(state,rooms,{purge:id=>purged.push(id),save:id=>saved.push(id)}),
+    onExpired:()=>assert.fail('partial list is not an expired session'),
+  });
+  await refresh();
+  assert.deepEqual(state,{rooms:[present,fallback],roomId:'planning',thread:{id:'topic'},mobile:true});
+  assert.deepEqual(purged,[]);
+  assert.deepEqual(saved,[]);
+  response={rooms:[fallback]};
+  await refresh();
+  assert.equal(state.roomId,'general');
+  assert.equal(state.thread,null);
+  assert.deepEqual(purged,['planning']);
+  assert.deepEqual(saved,['general']);
 });

@@ -400,6 +400,22 @@ export function createAttachmentSender({current,nextRequestId,upload,onPending,o
   };
 }
 
+/** A partial snapshot cannot authorize erasing a prior conversation selection. */
+export function readRoomListReceipt(receipt) {
+  const invalid=()=>{throw new Error('会话列表无法确认，请重试。');};
+  if(!Array.isArray(receipt?.rooms)) invalid();
+  const seen=new Set();
+  for(const room of receipt.rooms) {
+    if(typeof room?.id!=='string'||!room.id.trim()||typeof room.name!=='string'||seen.has(room.id)) invalid();
+    if(room.kind!==undefined&&room.kind!=='group'&&room.kind!=='direct') invalid();
+    if(room.managed!==undefined&&typeof room.managed!=='boolean') invalid();
+    if(room.unread!==undefined&&(!Number.isSafeInteger(room.unread)||room.unread<0)) invalid();
+    if(room.peer!==undefined&&(typeof room.peer?.id!=='string'||!room.peer.id.trim()||typeof room.peer.name!=='string')) invalid();
+    seen.add(room.id);
+  }
+  return receipt.rooms;
+}
+
 export function createRoomRefresher({active,load,apply,onExpired}) {
   let loading=false, queued=false;
   return async function refresh() {
