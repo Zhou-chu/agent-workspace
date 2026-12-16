@@ -82,3 +82,17 @@ test('announcement reads distinguish a confirmed empty list from an incomplete r
     assert.throws(()=>readGroupAnnouncementList(payload),/未确认群公告列表/);
   }
 });
+
+test('group detail only accepts a usable member snapshot',async()=>{
+  const {readGroupMemberSnapshot}=await import('../public/managed-groups.mjs');
+  const member={id:'alice',displayName:'Alice',role:'member'};
+  const snapshot={role:'owner',members:[member]};
+  assert.equal(readGroupMemberSnapshot(snapshot),snapshot);
+  assert.deepEqual(readGroupMemberSnapshot({role:'member',members:[]}).members,[]);
+  for(const payload of [null,{role:'owner'}, {role:'unknown',members:[]},
+    {role:'owner',members:[null]}, {role:'admin',members:[{...member,id:' '}]},
+    {role:'admin',members:[{...member,displayName:undefined}]},
+    {role:'admin',members:[{...member,role:'unknown'}]}]){
+    assert.throws(()=>readGroupMemberSnapshot(payload),/未确认群成员列表/);
+  }
+});

@@ -53,6 +53,16 @@ export function readGroupInviteList(response) {
   return rows;
 }
 
+const memberRoles=new Set(Object.keys(titles));
+export function readGroupMemberSnapshot(response) {
+  if(!memberRoles.has(response?.role) || !Array.isArray(response.members) ||
+    response.members.some(member=>!member || typeof member.id!=='string' || !member.id.trim() ||
+      typeof member.displayName!=='string' || !memberRoles.has(member.role))) {
+    throw new Error('未确认群成员列表，请刷新后重试。');
+  }
+  return response;
+}
+
 export function readGroupAnnouncementList(response) {
   const rows=response?.announcements;
   if(!Array.isArray(rows) || rows.some(row=>!row ||
@@ -373,8 +383,9 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     refreshing=true;
     try {
       const previous=JSON.stringify([details,announcements,queue]);
-      const [next,news]=await Promise.all([api(base),api(base+'/announcements')]);
+      const [snapshot,news]=await Promise.all([api(base),api(base+'/announcements')]);
       if(!opened()) return;
+      const next=readGroupMemberSnapshot(snapshot);
       const nextAnnouncements=readGroupAnnouncementList(news);
       const pending=mayManageGroup(next.role)?readGroupInviteList(await api(base+'/invites')):[];
       if(!opened()||queued) return;

@@ -90,7 +90,7 @@ test('an announcement receipt never erases text typed for the next announcement'
   const dom=new JSDOM('<body></body>');
   t.after(()=>dom.window.close());
   const doc=dom.window.document, announcements=[], sendRequests=[];
-  let newsOverride;
+  let newsOverride, membersOverride;
   const owner={id:'owner',displayName:'Owner',role:'owner'};
   function el(tag,attrs={},...children){
     const node=doc.createElement(tag);
@@ -106,7 +106,7 @@ test('an announcement receipt never erases text typed for the next announcement'
     async api(path) {
       if(path.endsWith('/announcements')) return newsOverride??{announcements:[...announcements]};
       if(path.endsWith('/invites')) return {invites:[]};
-      return {role:'owner',members:[owner]};
+      return {role:'owner',members:membersOverride??[owner]};
     },
     post(path,{text}) {
       assert.equal(path,'/api/im/groups/g1/announcements');
@@ -146,6 +146,16 @@ test('an announcement receipt never erases text typed for the next announcement'
   await open();
   assert.equal(field().value,'应该保留的草稿');
   assert.match(panel.textContent,/第一条公告/);
+  newsOverride=undefined;
+  membersOverride=[null];
+  await refresh();
+  assert.match(panel.textContent,/未确认群成员列表/);
+  panel.hidden=true;
+  panel.hidden=false;
+  await open();
+  assert.equal(field().value,'应该保留的草稿');
+  assert.match(panel.textContent,/Owner/);
+  membersOverride=undefined;
   newsOverride={announcements:[]};
   await refresh();
   assert.doesNotMatch(panel.textContent,/群聊信息未刷新|第一条公告/);
