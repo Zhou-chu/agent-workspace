@@ -24,6 +24,31 @@ const SESSION_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const HUMAN_TOKEN = /^aw_human_[A-Za-z0-9_-]{43}$/;
 const OWNER_ID = 'owner';
 
+// Keep this canonical serialization stable: it is compared with previously
+// persisted send receipts, including after restarts and attachment retries.
+export function normalizeMessageSend(roomId,input,trustedAttachment=null) {
+  const attachment=validateAttachment(trustedAttachment);
+  const clientRequestId = str(input.clientRequestId,'clientRequestId',100);
+  const body = attachment ? str(input.body===undefined ? '' : input.body,'body',20000,0) : str(input.body,'body',20000);
+  const replyTo = optional(input.replyTo,'replyTo'), taskRef = optional(input.taskRef,'taskRef');
+  const targets = input.mentions ?? [];
+  if (!Array.isArray(targets) || targets.length>16) reject(400,'Invalid mentions');
+  const mentions = [...new Set(targets.map(v=>str(v,'mention',80)))].sort();
+  const fingerprint = digest(JSON.stringify([roomId,body,mentions,replyTo,taskRef,
+    ...(attachment ? [[attachment.name,attachment.mime,attachment.kind,attachment.size,attachment.sha256]] : []),
+  ]));
+  return {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint};
+}
+
+export function normalizeMessagePage(input,previous=null) {
+  const cursor = input.after == null && previous != null ? String(previous) : String(input.after ?? '0');
+  const limit = input.limit == null ? 50 : Number(input.limit);
+  const after = Number(cursor);
+  if (!/^\d{1,16}$/.test(cursor) || !Number.isSafeInteger(after) || !Number.isInteger(limit) || limit<1 || limit>100)
+    reject(400,'Invalid pagination');
+  return {cursor,after,limit};
+}
+
 const TASK_NEXT = new Map([
   ['open',['in_progress','blocked','cancelled']],
   ['in_progress',['blocked','review_requested','cancelled']],
@@ -284,32 +309,21 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const root = get('SELECT room_id,reply_to FROM messages WHERE id=?',thread);
         if (!root || root.room_id !== roomId || root.reply_to !== null) reject(404, 'Thread not found');
       }
-      const cursor = input.after ?? '0';
       const consumer = optional(input.consumer,'consumer');
       if (consumer && a.kind !== 'agent') reject(400,'Consumer is only valid for agents');
       const previous = consumer ? get('SELECT cursor FROM chat_consumers WHERE actor_id=? AND consumer_id=? AND room_id=? AND thread=?',a.id,consumer,roomId,thread??'')?.cursor : null;
-      const effective = input.after == null && previous != null ? String(previous) : String(cursor);
-      const limit = input.limit == null ? 50 : Number(input.limit);
-      if (!/^\d{1,16}$/.test(effective) || !Number.isSafeInteger(Number(effective)) || !Number.isInteger(limit) || limit<1 || limit>100) reject(400,'Invalid pagination');
+      const {cursor,after,limit} = normalizeMessagePage(input,previous);
       const rows = thread
-        ? all(msgSelect + ' WHERE m.room_id=? AND m.seq>? AND (m.id=? OR m.reply_to=?) ORDER BY m.seq LIMIT ?',roomId,Number(effective),thread,thread,limit+1)
-        : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,Number(effective),limit+1);
+        ? all(msgSelect + ' WHERE m.room_id=? AND m.seq>? AND (m.id=? OR m.reply_to=?) ORDER BY m.seq LIMIT ?',roomId,after,thread,thread,limit+1)
+        : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,after,limit+1);
       const page = rows.slice(0,limit);
-      const nextCursor = String(page.at(-1)?.seq ?? effective);
+      const nextCursor = String(page.at(-1)?.seq ?? cursor);
       if (consumer && page.length) run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,a.id,consumer,roomId,thread??'',Number(nextCursor));
       return {messages:page.map(msg),nextCursor,hasMore:rows.length>limit};
     },
     send(a,roomId,input,trustedAttachment=null) {
-      const attachment=validateAttachment(trustedAttachment);
-      const clientRequestId = str(input.clientRequestId,'clientRequestId',100);
-      const body = attachment ? str(input.body===undefined ? '' : input.body,'body',20000,0) : str(input.body,'body',20000);
-      const replyTo = optional(input.replyTo,'replyTo'), taskRef = optional(input.taskRef,'taskRef');
-      const targets = input.mentions ?? [];
-      if (!Array.isArray(targets) || targets.length>16) reject(400,'Invalid mentions');
-      const mentions = [...new Set(targets.map(v=>str(v,'mention',80)))].sort();
-      const fingerprint = digest(JSON.stringify([roomId,body,mentions,replyTo,taskRef,
-        ...(attachment ? [[attachment.name,attachment.mime,attachment.kind,attachment.size,attachment.sha256]] : []),
-      ]));
+      const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
+        normalizeMessageSend(roomId,input,trustedAttachment);
       return tx(() => {
         requireMembership(a,roomId);
         const me = getActor(a.id);

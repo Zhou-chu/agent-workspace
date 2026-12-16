@@ -53,6 +53,7 @@
   "test/im-realtime.test.mjs": "integration",
   "test/mcp-chat-client-unit.test.mjs": "unit",
   "test/mcp-chat.test.mjs": "integration",
+  "test/message-policy-unit.test.mjs": "unit",
   "test/session-binding-policy-unit.test.mjs": "unit",
   "test/sonar-gate.test.mjs": "unit",
   "test/task-transition-unit.test.mjs": "unit",
