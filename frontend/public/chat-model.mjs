@@ -252,10 +252,11 @@ const messageDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'l
 export function messagePresentation(message) {
   const date = new Date(message.createdAt);
   const valid = message.createdAt && Number.isFinite(+date);
-  const author = message.authorName ?? message.author?.name ?? '成员';
+  const name = value => typeof value === 'string' ? value.trim() : '';
+  const author = name(message.authorName) || name(message.author?.name) || '成员';
   return {
     author, agent: (message.authorKind ?? message.author?.kind) === 'agent',
-    avatar: Array.from(author.trim())[0] ?? '·',
+    avatar: Array.from(author)[0],
     time: valid ? messageTime.format(date) : '',
     day: valid ? messageDay.format(date) : null,
     datetime: valid ? date.toISOString() : null,

@@ -116,7 +116,7 @@ test('historical sender data is displayed when present and missing time is not d
     author:'成员',agent:false,avatar:'成',time:'',day:null,datetime:null,
   });
   assert.equal(messagePresentation({authorName:'😀'}).avatar,'😀');
-  assert.equal(messagePresentation({authorName:'  '}).avatar,'·');
+  assert.equal(messagePresentation({authorName:'  '}).avatar,'成');
 });
 
 test('feed day dividers preserve message order and group adjacent messages on the same day',()=>{
@@ -773,4 +773,18 @@ test('history rejects malformed page contents instead of replacing the rendered 
     assert.deepEqual(requested,['5']);
     assert.deepEqual(previous,[{id:'retained'}]);
   }
+});
+
+test('message feed uses the next usable display name rather than breaking an entire history page', () => {
+  const messages = [
+    {id:'a',authorName:42,author:{name:' 小周 '},createdAt:'2026-12-10T10:00:00'},
+    {id:'b',authorName:'   ',author:{name:[]}},
+    {id:'c',authorName:'  小陈  ',createdAt:'2026-12-10T10:01:00'},
+  ];
+  const rows=[...messageFeedRows(messages)];
+  assert.deepEqual(rows.map(row=>row.message.id),['a','b','c']);
+  assert.deepEqual(rows.map(row=>row.presentation.author),['小周','成员','小陈']);
+  assert.deepEqual(rows.map(row=>row.presentation.avatar),['小','成','小']);
+  assert.ok(rows[0].day);
+  assert.equal(rows[1].presentation.datetime,null);
 });
