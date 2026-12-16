@@ -70,11 +70,14 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   substitute('MediaRecorder',TestRecorder);
   let cookie, dropUploadReceipt=true;
   const uploads=[];
-  let historyCalls=0;
+  let historyCalls=0, expireNextTextSend=false, expiredTextSends=0;
   substitute('fetch', async (path,options)=>{
     const headers={...options.headers,Origin:origin,...(cookie?{Cookie:cookie}:{})};
     if(path.startsWith('/api/rooms/general/messages?')) historyCalls++;
+    const expired=expireNextTextSend&&options.method==='POST'&&path==='/api/rooms/general/messages';
+    if(expired) {expireNextTextSend=false;delete headers.Cookie;}
     const response=await nativeFetch(origin+path,{...options,headers});
+    if(expired) {assert.equal(response.status,401);expiredTextSends++;}
     const nextCookie=response.headers.get('set-cookie');
     if(nextCookie) cookie=nextCookie.split(';')[0];
     if(path.endsWith('/attachments')) {
@@ -189,6 +192,18 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   await waitFor(()=>text().includes('录音太短，请重试。'),'empty recording feedback');
   assert.equal(tracksStopped,3);
   assert.equal(objects.size,1);
+  expireNextTextSend=true;
+  const composer=doc.querySelector('textarea[aria-label="消息正文"]');
+  composer.value='普通会话过期测试';
+  event(composer.form,'submit');
+  await waitFor(()=>expiredTextSends===1,'expired send rejected by server');
+  const loginAfterExpiry=await waitFor(()=>doc.querySelector('#login-token'),'expired text send returns to login');
+  assert.ok(text().includes('登录已失效，请重新登录。'));
+  assert.equal(expiredTextSends,1);
+  loginAfterExpiry.value=ownerToken;
+  event(loginAfterExpiry.form,'submit');
+  await waitFor(()=>named('h1','General'),'general after renewed login');
+  assert.equal(doc.querySelector('textarea[aria-label="消息正文"]').value,'');
   await click('设置');
   await click('退出登录');
   await waitFor(()=>doc.querySelector('#login-token'),'logout returns to login');

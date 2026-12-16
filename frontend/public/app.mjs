@@ -801,6 +801,7 @@ async function chatPage(target, epoch) {
         await state.finishVisibleSend?.(draft, cleared);
       } catch (error) {
         if (marker === state.epoch) {
+          if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
           info.dataset.error = 'post';
           info.textContent = `未确认发送：${error.message}。保持内容不变重试不会重复创建消息。`;
         }
