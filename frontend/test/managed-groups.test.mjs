@@ -113,3 +113,35 @@ test('initial group invites count only acknowledgments for the requested room an
   assert.match(result.notice,/群聊已创建.*3 个邀请未确认/);
   assert.deepEqual(calls.map(([path,id])=>[path,id]),['alice','incomplete','mismatch','offline'].map(id=>['/api/im/groups/group-1/invites',id]));
 });
+
+test('group refresh coalesces invalidations and publishes only the latest result or error',async()=>{
+  const {createGroupRefresh}=await import('../public/managed-groups.mjs');
+  const pending=[], seen=[];
+  let active=true;
+  const refresh=createGroupRefresh({active:()=>active,
+    load:current=>new Promise((resolve,reject)=>pending.push({resolve,reject,current})),
+    publish:value=>seen.push(value),report:error=>seen.push(error.message)});
+  const first=refresh();
+  assert.equal(pending[0].current(),true);
+  await Promise.all([refresh(),refresh()]);
+  assert.equal(pending[0].current(),false);
+  pending[0].reject(new Error('superseded'));
+  await first;
+  assert.equal(pending.length,2);
+  assert.deepEqual(seen,[]);
+  pending[1].resolve('latest');
+  await Promise.resolve();
+  assert.deepEqual(seen,['latest']);
+  const failed=refresh();
+  pending[2].reject(new Error('current failure'));
+  await failed;
+  assert.deepEqual(seen,['latest','current failure']);
+  const retired=refresh();
+  await refresh();
+  active=false;
+  pending[3].resolve('retired');
+  await retired;
+  await refresh();
+  assert.equal(pending.length,4);
+  assert.deepEqual(seen,['latest','current failure']);
+});

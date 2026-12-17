@@ -121,12 +121,32 @@ export function createInviteReceipts() {
   };
 }
 
+// An invalidation received during a load supersedes both its data and errors.
+export function createGroupRefresh({active, load, publish, report}) {
+  let inFlight=false, queued=false;
+  return async function refresh() {
+    if(!active()) return;
+    if(inFlight){queued=true;return;}
+    inFlight=true;
+    const current=()=>active()&&!queued;
+    try {
+      const result=await load(current);
+      if(current()) publish(result);
+    } catch(error) {
+      if(current()) report(error);
+    } finally {
+      inFlight=false;
+      if(queued){queued=false;void refresh();}
+    }
+  };
+}
+
 export function createGroupInvites(ui, {userId, active, openRoom}) {
   const {el,iconButton,notice,api}=ui;
   const content=el('div',{class:'group-invite-content'});
   const info=notice('status'), loadError=notice('status');
   const panel=el('section',{id:'group-invites','aria-label':'群聊邀请',class:'contact-panel',hidden:''},info,loadError,content);
-  let inFlight=false, queued=false, working=false, last, rows=[];
+  let working=false, last, rows=[];
   const receipts=createInviteReceipts();
   const opened=()=>active()&&!panel.hidden;
   const badge=el('span',{class:'group-invite-badge','aria-hidden':'true',hidden:''});
@@ -184,24 +204,16 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
     content.replaceChildren(inviteList(ui,invites,userId,false,onAction,'暂无群聊邀请'));
     last=view;
   }
-  async function refresh() {
-    if(!active()) return;
-    if(inFlight){queued=true;return;}
-    inFlight=true;
-    try {
-      const response=await api('/api/im/group-invites');
-      if(!active()||queued) return;
-      const invites=readGroupInviteList(response);
+  const refresh=createGroupRefresh({
+    active,
+    load:async()=>readGroupInviteList(await api('/api/im/group-invites')),
+    publish(invites) {
       loadError.textContent='';
       rows=invites;
       paint();
-    } catch(error) {
-      if(opened()&&!queued) loadError.textContent=error.message;
-    } finally {
-      inFlight=false;
-      if(queued){queued=false;void refresh();}
-    }
-  }
+    },
+    report(error) {if(opened()) loadError.textContent=error.message;},
+  });
   return {toggle,panel,refresh,close};
 }
 
@@ -215,7 +227,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
   let details, announcements=[], queue=[], friends, invitationOpen=false;
   let contactLoad=0, contactError='';
   let announcementDraft='', announcementRevision=0, selectedFriend='', pendingConfirmation;
-  let working=false, refreshing=false, queued=false;
+  let working=false;
   const opened=()=>active()&&!panel.hidden;
 
   async function execute(control, operation, success, after) {
@@ -384,34 +396,28 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       announcementSection(role));
   }
 
-  async function refresh() {
-    if(!opened()) return;
-    if(refreshing){queued=true;return;}
-    refreshing=true;
-    try {
-      const previous=JSON.stringify([details,announcements,queue]);
+  const refresh=createGroupRefresh({
+    active:opened,
+    async load(current) {
       const [snapshot,news]=await Promise.all([api(base),api(base+'/announcements')]);
-      if(!opened()) return;
+      if(!current()) return null;
       const next=readGroupMemberSnapshot(snapshot);
       const nextAnnouncements=readGroupAnnouncementList(news);
       const pending=mayManageGroup(next.role)?readGroupInviteList(await api(base+'/invites')):[];
-      if(!opened()||queued) return;
+      return [next,nextAnnouncements,pending.filter(invite=>invite.status==='pending_review')];
+    },
+    publish(next) {
+      const previous=JSON.stringify([details,announcements,queue]);
       loadError.textContent='';
       retryLoad.hidden=true;
-      details=next;
-      announcements=nextAnnouncements;
-      queue=pending.filter(invite=>invite.status==='pending_review');
-      if(previous!==JSON.stringify([details,announcements,queue])||!body.childElementCount) paint();
-    } catch(error) {
-      if(opened()) {
-        loadError.textContent='群聊信息未刷新：'+error.message;
-        retryLoad.hidden=false;
-      }
-    } finally {
-      refreshing=false;
-      if(queued){queued=false;void refresh();}
-    }
-  }
+      [details,announcements,queue]=next;
+      if(previous!==JSON.stringify(next)||!body.childElementCount) paint();
+    },
+    report(error) {
+      loadError.textContent='群聊信息未刷新：'+error.message;
+      retryLoad.hidden=false;
+    },
+  });
   function open() {
     paint();
     return refresh();

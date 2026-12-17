@@ -421,3 +421,39 @@ test('group role changes require a matching member receipt before the UI confirm
   assert.match(panel.textContent,/群成员角色已更新/);
   assert.ok(control('取消管理员'));
 });
+
+test('a superseded group read cannot show an error while the replacement snapshot loads',async t=>{
+  const dom=new JSDOM('<body></body>');
+  t.after(()=>dom.window.close());
+  const owner={id:'owner',displayName:'Owner',role:'owner'};
+  const reads=[];
+  function el(tag,attrs={},...children){
+    const node=dom.window.document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children.filter(child=>child!=null));return node;
+  }
+  const ui={el,button:(label,action,attrs)=>el('button',{...attrs,onclick:action},label),
+    field:(label,node)=>el('label',{},label,node),notice:role=>el('div',{role}),humanTime:()=> '',
+    listRows:(items,render,empty)=>el('div',{},...(items.length?items.map(render):[empty])),
+    api(path){
+      if(path.endsWith('/announcements')) return Promise.resolve({announcements:[]});
+      if(path.endsWith('/invites')) return Promise.resolve({invites:[]});
+      return new Promise((resolve,reject)=>reads.push({resolve,reject}));
+    }};
+  const {panel,refresh}=createManagedMemberPanel(ui,{userId:'owner',active:()=>true,roomId:'g1',onLeave:()=>{}});
+  dom.window.document.body.append(panel);
+  panel.hidden=false;
+  const first=refresh();
+  await refresh();
+  reads[0].reject(new Error('旧请求失败'));
+  await first;
+  assert.equal(reads.length,2);
+  assert.doesNotMatch(panel.textContent,/旧请求失败/);
+  assert.equal([...panel.querySelectorAll('button')].find(b=>b.textContent==='重试加载').hidden,true);
+  reads[1].resolve({role:'owner',members:[owner]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.textContent,/你的角色：群主/);
+});
