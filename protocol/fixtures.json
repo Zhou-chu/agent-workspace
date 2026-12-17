@@ -460,5 +460,18 @@
       "createdAt": "2026-12-13T00:00:00.000Z",
       "lastSeenAt": null
     }
+  },
+  "HostCheckRequest": {
+    "clientRequestId": "synthetic-status-request"
+  },
+  "HostCheckReceipt": {
+    "check": {
+      "id": "check-demo",
+      "hostId": "host-demo",
+      "action": "report_status",
+      "status": "pending",
+      "createdAt": "2026-12-13T00:00:00.000Z",
+      "result": null
+    }
   }
 }

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.12.0",
-    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms, scoped reminders, host inventory, status history, registration and revocation. Remote execution is not part of this contract."
+    "version": "0.13.0",
+    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms, scoped reminders, host inventory, status checks, registration and revocation. Remote execution is not part of this contract."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -2161,6 +2161,86 @@
           },
           "404": {
             "description": "Host not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "description": "Owner-only request for a fixed platform and connector-version report. A repeated clientRequestId for the same host returns the existing check in its current state. New requests require an online host and an available queue slot. No execution or claim receipt is returned.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/HostCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New or previously recorded check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/HostCheckReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Host not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Host not online or queue full",
             "content": {
               "application/json": {
                 "schema": {

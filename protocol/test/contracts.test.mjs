@@ -162,7 +162,6 @@ test('owner status history includes only the fixed report shape and no claim rec
   const route=api.paths['/api/hosts/{hostId}/status-checks'];
   assert.deepEqual(Object.keys(route.get.responses).sort(),['200','401','403','404']);
   assert.equal(route.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/HostCheckHistory');
-  assert.equal(route.post,undefined);
   const [completed]=examples.HostCheckHistory.checks;
   assert.equal(validate('HostCheckHistory',{checks:[completed]}).valid,true);
   for(const status of ['pending','claimed','uncertain','cancelled','expired']) {
@@ -194,4 +193,20 @@ test('device provisioning receipts keep the one-time token out of revocation and
     assert.equal(post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/'+request);
     assert.equal(post.responses[status].content['application/json'].schema.$ref,'./schemas.json#/$defs/'+response);
   }
+});
+
+test('owner can request only a fixed device status report using a stable request ID',async()=>{
+  const {validate}=await import('../index.mjs');
+  const {HostCheckRequest, HostCheckReceipt}=await fixture('fixtures.json');
+  assert.equal(validate('HostCheckRequest',HostCheckRequest).valid,true);
+  for(const input of [{},{clientRequestId:'two words'},{...HostCheckRequest,action:'restart'}])
+    assert.equal(validate('HostCheckRequest',input).valid,false);
+  assert.equal(validate('HostCheckReceipt',HostCheckReceipt).valid,true);
+  assert.equal(validate('HostCheckReceipt',{check:{...HostCheckReceipt.check,receiptId:'internal'}}).valid,false);
+  const api=await fixture('openapi.json');
+  const post=api.paths['/api/hosts/{hostId}/status-checks'].post;
+  assert.deepEqual(post.security,[{humanSession:[]}]);
+  assert.equal(post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/HostCheckRequest');
+  assert.equal(post.responses['201'].content['application/json'].schema.$ref,'./schemas.json#/$defs/HostCheckReceipt');
+  assert.deepEqual(Object.keys(post.responses).sort(),['201','400','401','403','404','409']);
 });

@@ -237,13 +237,19 @@ test('actual status history distinguishes a completed report from a pending one'
   const agent=store.createAgent(store.owner,{name:'Agent'});
   await decode(await read(path,{Authorization:'Bearer '+agent.token}),403,'Error');
   await decode(await read('/api/hosts/missing/status-checks'),404,'Error');
+  const queue=(clientRequestId)=>fetch(origin+path,{method:'POST',
+    headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({clientRequestId})});
+  await decode(await queue('before-heartbeat'),409,'Error');
   store.hosts.heartbeat(principal,{});
-  const first=store.hosts.requestCheck(store.owner,host.id,{clientRequestId:'first'});
+  const {check:first}=await decode(await queue('first'),201,'HostCheckReceipt');
+  assert.equal(first.status,'pending');
+  assert.deepEqual(await decode(await queue('first'),201,'HostCheckReceipt'),{check:first});
   const claim=store.hosts.claim(principal,{requestId:'claim'});
   const result={platform:'linux',connectorVersion:'1.2.3'};
   store.hosts.ack(principal,first.id,{receiptId:claim.receiptId,result});
   time+=1000;
-  const second=store.hosts.requestCheck(store.owner,host.id,{clientRequestId:'second'});
+  assert.deepEqual((await decode(await queue('first'),201,'HostCheckReceipt')).check.result,result);
+  const {check:second}=await decode(await queue('second'),201,'HostCheckReceipt');
   const {checks}=await decode(await read(),200,'HostCheckHistory');
   assert.deepEqual(checks.map(({id,status,result})=>({id,status,result})),[
     {id:second.id,status:'pending',result:null},{id:first.id,status:'completed',result},

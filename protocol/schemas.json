@@ -1739,6 +1739,31 @@
         "host"
       ],
       "additionalProperties": false
+    },
+    "HostCheckRequest": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        }
+      },
+      "required": [
+        "clientRequestId"
+      ],
+      "additionalProperties": false
+    },
+    "HostCheckReceipt": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/HostCheckHistoryItem"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "additionalProperties": false
     }
   }
 }
