@@ -44,6 +44,7 @@
   "test/deploy-desktop.test.mjs": "unit",
   "test/deploy-lifecycle.test.mjs": "integration",
   "test/download-presentation.test.mjs": "unit",
+  "test/group-friend-loader-unit.test.mjs": "unit",
   "test/group-invitation-state-unit.test.mjs": "unit",
   "test/host-status-projection.test.mjs": "unit",
   "test/im-attachment-metadata-unit.test.mjs": "unit",

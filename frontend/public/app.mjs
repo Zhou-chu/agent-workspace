@@ -1,4 +1,4 @@
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
@@ -365,26 +365,19 @@ async function chatPage(target, epoch) {
     const name = el('input', { required: '', maxlength: managedGroups?'120':'80' });
     const info = notice('alert');
     const friends=el('fieldset',{class:'group-create-friends'});
-    let friendRequest=0;
-    async function loadFriends() {
-      const attempt=++friendRequest;
-      const current=()=>activeChat()&&!roomCreate.hidden&&attempt===friendRequest;
-      friends.replaceChildren(el('legend',{},'邀请好友'),el('p',{role:'status'},'正在载入好友…'));
-      try {
-        const receipt=await api('/api/contacts');
-        if(!current()) return;
-        const {friends:available}=readContactListReceipt(receipt);
-        friends.replaceChildren(el('legend',{},'邀请好友'),
-          available.length?el('div',{class:'group-create-choices'},...available.map(friend=>{
-            const pick=el('input',{type:'checkbox',name:'group-friend',value:friend.id});
-            return el('label',{},pick,el('span',{},friend.name));
-          })):el('p',{class:'muted'},'暂无好友，可创建后再邀请。'));
-      } catch(error) {
-        if(current()) friends.replaceChildren(el('legend',{},'邀请好友'),
-          el('p',{role:'alert'},'未能载入好友：'+error.message),
-          button('重试加载好友',()=>{void loadFriends();},{class:'subtle'}));
-      }
-    }
+    const loadFriends=createGroupFriendLoader({
+      active:()=>activeChat()&&!roomCreate.hidden,
+      lookup:()=>api('/api/contacts'),
+      loading:()=>friends.replaceChildren(el('legend',{},'邀请好友'),el('p',{role:'status'},'正在载入好友…')),
+      show:available=>friends.replaceChildren(el('legend',{},'邀请好友'),
+        available.length?el('div',{class:'group-create-choices'},...available.map(friend=>{
+          const pick=el('input',{type:'checkbox',name:'group-friend',value:friend.id});
+          return el('label',{},pick,el('span',{},friend.name));
+        })):el('p',{class:'muted'},'暂无好友，可创建后再邀请。')),
+      report:error=>friends.replaceChildren(el('legend',{},'邀请好友'),
+        el('p',{role:'alert'},'未能载入好友：'+error.message),
+        button('重试加载好友',()=>{void loadFriends();},{class:'subtle'})),
+    });
     let formGeneration=0;
     const submit = el('button', { type: 'submit', class: 'primary' }, '创建');
     const add = el('form', { class: 'inline-form', onsubmit: async event => {

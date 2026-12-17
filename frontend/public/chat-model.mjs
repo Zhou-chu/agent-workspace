@@ -239,6 +239,23 @@ export function readContactListReceipt(receipt) {
   };
 }
 
+/** A closed or superseded group form cannot paint results from an old roster. */
+export function createGroupFriendLoader({active,lookup,loading,show,report}) {
+  let sequence=0;
+  return async function loadFriends() {
+    if(!active()) return;
+    const attempt=++sequence;
+    const current=()=>active()&&attempt===sequence;
+    loading();
+    try {
+      const receipt=await lookup();
+      if(current()) show(readContactListReceipt(receipt).friends);
+    } catch(error) {
+      if(current()) report(error);
+    }
+  };
+}
+
 export function createContactSearch({active,lookup,render,report,setBusy,clear}) {
   let keyword='', request=0, busy=false;
   const updateBusy=value=>{
