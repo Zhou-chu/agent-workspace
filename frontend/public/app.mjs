@@ -1,4 +1,4 @@
-import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -712,7 +712,6 @@ async function chatPage(target, epoch) {
         return;
       }
       record.disabled=true;
-      let unowned;
       const reset=()=>{
         recording=undefined;
         if(marker!==state.epoch) return false;
@@ -722,29 +721,30 @@ async function chatPage(target, epoch) {
         return true;
       };
       try {
-        const acquired=await navigator.mediaDevices.getUserMedia({audio:true});
-        unowned=acquired;
-        if(marker!==state.epoch) return;
-        const microphone=new MediaRecorder(acquired,{mimeType:'audio/webm'});
-        unowned=undefined;
-        recording=beginVoiceCapture({
-          recorder:microphone,stream:acquired,schedule:setTimeout,cancelTimer:clearTimeout,
-          onError:()=>{if(reset()) mediaStatus.textContent='录音未完成。';},
+        await requestVoiceCapture({
+          acquire:()=>navigator.mediaDevices.getUserMedia({audio:true}),
+          current:()=>marker===state.epoch,
+          createRecorder:stream=>new MediaRecorder(stream,{mimeType:'audio/webm'}),
+          schedule:setTimeout,cancelTimer:clearTimeout,
+          onError:stage=>{
+            if(reset()) mediaStatus.textContent=stage==='recording'
+              ? '录音未完成。' : '无法录音，请检查浏览器麦克风权限。';
+          },
           onReady:chunks=>{
             if(!reset()) return;
             const voice=new File(chunks,'语音消息.webm',{type:'audio/webm'});
             if(voice.size) { mediaStatus.textContent=''; void sendMedia(voice,'voice'); }
             else mediaStatus.textContent='录音太短，请重试。';
           },
+          onStarted:capture=>{
+            recording=capture;
+            state.stopRecording=()=>capture.cancel();
+            record.textContent='停止并发送语音';
+            mediaStatus.textContent='正在录音';
+          },
         });
-        state.stopRecording=()=>recording?.cancel();
-        record.textContent='停止并发送语音';
-        mediaStatus.textContent='正在录音';
-      } catch {
-        mediaStatus.textContent='无法录音，请检查浏览器麦克风权限。';
       } finally {
-        unowned?.getTracks().forEach(track=>track.stop());
-        record.disabled=false;
+        if(marker===state.epoch) record.disabled=false;
       }
     },{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},

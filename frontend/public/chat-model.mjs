@@ -401,6 +401,31 @@ export function beginVoiceCapture({recorder, stream, schedule, cancelTimer, onRe
   };
 }
 
+/** Permission can settle after the composer that requested it is gone. */
+export async function requestVoiceCapture({acquire,current,createRecorder,schedule,cancelTimer,onError,onReady,onStarted}) {
+  let unowned;
+  let terminal = false;
+  try {
+    const stream = await acquire();
+    unowned = stream;
+    if (!current()) return;
+    const recorder = createRecorder(stream);
+    unowned = undefined; // The capture owns cleanup, including setup failures.
+    const capture = beginVoiceCapture({
+      recorder,stream,schedule,cancelTimer,
+      onError:()=>{terminal=true; if(current()) onError('recording');},
+      onReady:chunks=>{terminal=true; if(current()) onReady(chunks);},
+    });
+    if (terminal) return;
+    if (!current()) capture.cancel();
+    else onStarted(capture);
+  } catch {
+    if (current() && !terminal) onError('setup');
+  } finally {
+    if (unowned) for (const track of unowned.getTracks()) track.stop();
+  }
+}
+
 // Bind a visible attempt to its original file and id even if the receipt is lost.
 export function createAttachmentSender({current,nextRequestId,upload,onPending,onConfirmed,refresh,onExpired,onUnconfirmed,onRefreshError}) {
   return async function send(file,kind,id) {

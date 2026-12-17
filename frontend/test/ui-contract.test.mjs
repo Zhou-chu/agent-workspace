@@ -1082,3 +1082,44 @@ test('an older session cannot release a new session’s pending retraction',asyn
   assert.equal(retractions.pending('message'),false);
   assert.equal(next.disabled,false);
 });
+
+test('a microphone granted after switching chats is released without starting a recorder', async () => {
+  let grant, active = true, stopped = 0;
+  const pending = chatModel.requestVoiceCapture({
+    acquire: () => new Promise(resolve => { grant = resolve; }),
+    current: () => active,
+    createRecorder: () => assert.fail('retired conversation cannot start recording'),
+    onError: () => assert.fail('retired conversation cannot display errors'),
+  });
+  active = false;
+  grant({getTracks: () => [{stop: () => { stopped++; }}]});
+  await pending;
+  assert.equal(stopped, 1);
+});
+
+test('a recorder construction failure releases the microphone and restores the current UI', async () => {
+  let stopped = 0, failures = 0;
+  await chatModel.requestVoiceCapture({
+    acquire: async () => ({getTracks: () => [{stop: () => { stopped++; }}]}),
+    current: () => true,
+    createRecorder: () => { throw new Error('unsupported input'); },
+    onError: () => { failures++; },
+  });
+  assert.deepEqual({stopped, failures}, {stopped:1, failures:1});
+});
+
+test('an immediately failing recorder cannot set the composer back to recording', async () => {
+  const events = new Map(), effects = [];
+  await chatModel.requestVoiceCapture({
+    acquire: async () => ({getTracks: () => [{stop: () => effects.push('track stopped')}]}),
+    current: () => true,
+    createRecorder: () => ({
+      addEventListener: (event, callback) => events.set(event, callback),
+      start: () => events.get('error')(),
+    }),
+    schedule: () => assert.fail('terminal capture must not start a timer'),
+    onError: () => effects.push('recorder failed'),
+    onStarted: () => assert.fail('terminal capture cannot become active'),
+  });
+  assert.deepEqual(effects, ['track stopped', 'recorder failed']);
+});
