@@ -123,6 +123,26 @@ export async function collectRoomPages(loadPage, cursor, previous, stillActive, 
   return null;
 }
 
+// A history read is a snapshot: no page is published until the complete
+// requested batch is usable and the originating conversation still owns it.
+export async function loadConversationHistory(load, before, {active, threadId, catchUp=false, fromStart=false}) {
+  if (!active()) return null;
+  const fetchPage=cursor=>{
+    const query=new URLSearchParams({limit:'60'});
+    if(threadId) query.set('thread',threadId);
+    if(cursor!=null) query.set('after',cursor);
+    return load(query);
+  };
+  if(catchUp||fromStart) {
+    return collectRoomPages(fetchPage,fromStart?null:before.cursor,fromStart?[]:before.items,active,
+      {maxMessages:catchUp?Infinity:before.items.length+60});
+  }
+  const page=await fetchPage(before.cursor);
+  if(!active()) return null;
+  const nextCursor=checkedHistoryCursor(page,before.cursor);
+  return {messages:mergeMessages(before.items,page.messages),nextCursor,hasMore:page.hasMore};
+}
+
 export function visibleReadCursor({ active, focused, visible, conversationVisible, atBottom, thread, cursor, rendered }) {
   return active && focused && visible && conversationVisible && atBottom && !thread &&
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;

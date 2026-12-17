@@ -1161,3 +1161,63 @@ test('a failed human invitation releases the pending submission without repeatin
   await assert.rejects(create('Bob'),/连接失败/);
   assert.equal(calls,2);
 });
+
+test('history loading keeps bounded groups separate from direct-chat catch-up', async () => {
+  const previous=[{id:'one',body:'old'}];
+  const calls=[];
+  const load=async query=>{
+    calls.push(query.toString());
+    const after=query.get('after');
+    if(after===null) return {messages:[{id:'one',body:'updated'}],nextCursor:'1',hasMore:true};
+    if(after==='1') return {messages:[{id:'two'}],nextCursor:'2',hasMore:true};
+    return {messages:[{id:'three'}],nextCursor:'3',hasMore:false};
+  };
+  const before={items:previous,cursor:'1',hasMore:true};
+  assert.deepEqual(await chatModel.loadConversationHistory(load,before,{active:()=>true,threadId:'thread/a'}),{
+    messages:[...previous,{id:'two'}],nextCursor:'2',hasMore:true,
+  });
+  assert.deepEqual(calls.splice(0),['limit=60&thread=thread%2Fa&after=1']);
+  assert.deepEqual(await chatModel.loadConversationHistory(load,before,{active:()=>true,catchUp:true}),{
+    messages:[...previous,{id:'two'},{id:'three'}],nextCursor:'3',hasMore:false,
+  });
+  assert.deepEqual(calls.splice(0),['limit=60&after=1','limit=60&after=2']);
+  assert.deepEqual(await chatModel.loadConversationHistory(load,before,{active:()=>true,fromStart:true}),{
+    messages:[{id:'one',body:'updated'},{id:'two'},{id:'three'}],nextCursor:'3',hasMore:false,
+  });
+  assert.deepEqual(calls.splice(0),['limit=60','limit=60&after=1','limit=60&after=2']);
+  assert.deepEqual(before,{items:[{id:'one',body:'old'}],cursor:'1',hasMore:true});
+});
+
+test('history loading discards late replies and never returns a partial invalid catch-up', async () => {
+  const before={items:[{id:'one'}],cursor:'1',hasMore:false};
+  let active=true;
+  let calls=0;
+  const load=async ()=>{
+    calls++;
+    active=false;
+    return {messages:[{id:'two'}],nextCursor:'2',hasMore:true};
+  };
+  const options={active:()=>active};
+  assert.equal(await chatModel.loadConversationHistory(load,before,options),null);
+  assert.equal(await chatModel.loadConversationHistory(load,before,{...options,catchUp:true}),null);
+  assert.equal(calls,1);
+  active=true;
+  await assert.rejects(chatModel.loadConversationHistory(async query=>query.get('after')==='1'
+    ? {messages:[{id:'two'}],nextCursor:'2',hasMore:true}
+    : {messages:[],nextCursor:'3',hasMore:false},before,{...options,catchUp:true}),/分页/);
+  assert.deepEqual(before,{items:[{id:'one'}],cursor:'1',hasMore:false});
+});
+
+test('a group resync reads only one additional page beyond the previously loaded history', async () => {
+  const before={items:[],cursor:'9',hasMore:true};
+  const calls=[];
+  const result=await chatModel.loadConversationHistory(async query=>{
+    const start=Number(query.get('after')??0);
+    calls.push(start);
+    return {messages:Array.from({length:60},(_,i)=>({id:String(start+i+1)})),nextCursor:String(start+60),hasMore:true};
+  },before,{active:()=>true,fromStart:true});
+  assert.deepEqual(calls,[0]);
+  assert.equal(result.messages.length,60);
+  assert.equal(result.nextCursor,'60');
+  assert.equal(result.hasMore,true);
+});

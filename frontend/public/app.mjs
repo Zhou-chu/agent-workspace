@@ -1,4 +1,4 @@
-import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -621,40 +621,22 @@ async function chatPage(target, epoch) {
       active: () => marker === state.epoch, modern, hasMore: () => state.hasMore, load: loadHistory,
     });
     async function loadHistory(explicit, fromStart) {
-      const query = new URLSearchParams({ limit: '60' });
-      if (!fromStart && state.cursor != null) query.set('after', state.cursor);
-      if (thread) query.set('thread', thread.id);
       try {
-        // Catch up private chats completely; group/thread refresh retains the
-        // existing bounded history and an explicit "load more" control.
-        const catchUp = modern&&direct&&!thread;
-        if(catchUp||fromStart) {
-          const batch=await collectRoomPages(cursor=>{
-            if(cursor!=null) query.set('after',cursor); else query.delete('after');
-            return api(path+'?'+query.toString());
-          },fromStart?null:state.cursor,fromStart?[]:state.items,()=>marker===state.epoch,
-          {maxMessages:catchUp?Infinity:state.items.length+60});
-          if(!batch||marker!==state.epoch) return;
-          const changed=renderedCursor===null||state.hasMore!==batch.hasMore||JSON.stringify(batch.messages)!==JSON.stringify(state.items);
-          state.items=batch.messages;
-          state.cursor=batch.nextCursor;
-          state.hasMore=batch.hasMore;
-          if(changed) paintFeed();
-          markRendered();
-          if((catchUp&&explicit)||info.dataset.error==='refresh'){info.textContent='';delete info.dataset.error;}
-          return;
-        }
-        const data = await api(path + '?' + query.toString());
-        if (marker !== state.epoch) return;
-        const nextCursor = checkedHistoryCursor(data,state.cursor);
-        const first = state.cursor == null;
-        const changed = first || data.messages.length > 0 || state.hasMore !== Boolean(data.hasMore);
-        state.items = mergeMessages(state.items, data.messages);
-        state.cursor = nextCursor;
-        state.hasMore = Boolean(data.hasMore);
-        if (changed) paintFeed();
+        const catchUp=modern&&direct&&!thread;
+        const batch=await loadConversationHistory(query=>api(path+'?'+query),state,{
+          active:()=>marker===state.epoch,threadId:thread?.id,catchUp,fromStart,
+        });
+        if(!batch||marker!==state.epoch) return;
+        const changed=renderedCursor===null||state.hasMore!==batch.hasMore||JSON.stringify(batch.messages)!==JSON.stringify(state.items);
+        state.items=batch.messages;
+        state.cursor=batch.nextCursor;
+        state.hasMore=batch.hasMore;
+        if(changed) paintFeed();
         markRendered();
-        if (explicit || info.dataset.error === 'refresh') { info.textContent = ''; delete info.dataset.error; }
+        if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
+          info.textContent='';
+          delete info.dataset.error;
+        }
       } catch (error) {
         if (marker !== state.epoch) return;
         if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
