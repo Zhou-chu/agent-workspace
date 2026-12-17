@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { copyFile, mkdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
@@ -14,9 +14,9 @@ const files = [
   'server/package-lock.json', 'server/README.md', 'server/test/backend.test.mjs',
   'storage/index.mjs',
 ];
-const destination = process.argv[2] ?? (process.env.RUNNER_TEMP && join(process.env.RUNNER_TEMP, 'agentchat-backend'));
-if (!destination || process.argv.length > 3) throw Error('Usage: node scripts/stage-backend.mjs <new destination>');
-const root = resolve(destination);
+if (process.argv.length !== 2) throw Error('Run the backend stager from a fresh working directory without arguments.');
+// Write only fixed, allowlisted paths relative to the caller's working directory.
+const root = 'agentchat-backend';
 // Requiring a new directory keeps stale artifacts from masking missing imports.
 await mkdir(root);
 await mkdir(join(root, 'server', 'test'), { recursive:true });

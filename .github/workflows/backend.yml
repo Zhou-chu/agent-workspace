@@ -26,7 +26,9 @@ jobs:
         with:
           node-version: '24'
       - name: Stage independent backend source bundle
-        run: node scripts/stage-backend.mjs
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: node "$GITHUB_WORKSPACE/scripts/stage-backend.mjs"
       - name: Install and test staged backend only
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
