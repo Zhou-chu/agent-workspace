@@ -63,6 +63,15 @@ export async function sendInitialGroupInvites(post,roomId,inviterId,userIds) {
   return groupInviteSummary(outcomes);
 }
 
+export async function submitGroupCreation({post,name,managed,inviterId,invitees,active,current}) {
+  const room=await createGroup(post,name,managed);
+  if(!active()) return {room,stale:true};
+  const outcome=managed
+    ? await sendInitialGroupInvites(post,room.id,inviterId,invitees)
+    : {failed:0,notice:''};
+  return current()?{room,...outcome,stale:false}:{room,stale:true};
+}
+
 const decisionStatus = new Map([
   ['approve','pending_acceptance'], ['reject','rejected'], ['accept','accepted'], ['decline','declined'],
 ]);

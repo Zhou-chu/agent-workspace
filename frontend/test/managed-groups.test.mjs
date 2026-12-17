@@ -163,3 +163,44 @@ test('group creation dispatch checks the name and the exact receipt contract', a
   assert.equal(await createGroup(post,'研究组',false),room);
   assert.deepEqual(calls.at(-1),{path:'/api/rooms',body:{name:'研究组'}});
 });
+
+test('group creation confirms the group independently of failed initial invites', async ()=>{
+  const {submitGroupCreation}=await import('../public/managed-groups.mjs');
+  const room={id:'group-1',name:'讨论组',kind:'group',managed:true};
+  const seen=[];
+  const post=async(path,data)=>{
+    seen.push([path,data]);
+    if(path==='/api/im/groups')return {room};
+    if(data.userId==='late')return {};
+    return {invite:{id:'1',roomId:room.id,inviterId:'owner',userId:data.userId,status:'pending_acceptance'}};
+  };
+  const result=await submitGroupCreation({post,name:' 讨论组 ',managed:true,inviterId:'owner',invitees:['ok','late'],active:()=>true,current:()=>true});
+  assert.equal(result.room,room);
+  assert.equal(result.failed,1);
+  assert.match(result.notice,/群聊已创建/);
+  assert.deepEqual(seen.map(([,data])=>data),[{name:'讨论组'},{userId:'ok'},{userId:'late'}]);
+});
+
+test('late group completion does not reopen a dismissed form or navigate the current conversation', async ()=>{
+  const {submitGroupCreation}=await import('../public/managed-groups.mjs');
+  let current=true,active=true;
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const room={id:'group-1',name:'讨论组',kind:'group',managed:true};
+  const seen=[];
+  const post=async(path)=>{
+    seen.push(path);
+    if(path==='/api/im/groups')return {room};
+    return pending;
+  };
+  const result=submitGroupCreation({post,name:room.name,managed:true,inviterId:'owner',invitees:['friend'],active:()=>active,current:()=>current});
+  await Promise.resolve();
+  current=false;
+  release({invite:{id:'1',roomId:room.id,inviterId:'owner',userId:'friend',status:'pending_acceptance'}});
+  assert.deepEqual(await result,{room,stale:true});
+  assert.equal(seen.length,2);
+  active=false;
+  seen.length=0;
+  assert.deepEqual(await submitGroupCreation({post,name:room.name,managed:true,inviterId:'owner',invitees:['friend'],active:()=>active,current:()=>current}),{room,stale:true});
+  assert.deepEqual(seen,['/api/im/groups']);
+});

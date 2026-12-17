@@ -1,7 +1,7 @@
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
-import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
+import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
@@ -385,38 +385,48 @@ async function chatPage(target, epoch) {
           button('重试加载好友',()=>{void loadFriends();},{class:'subtle'}));
       }
     }
+    let formGeneration=0;
     const submit = el('button', { type: 'submit', class: 'primary' }, '创建');
     const add = el('form', { class: 'inline-form', onsubmit: async event => {
       event.preventDefault();
       if(submit.disabled) return;
       submit.disabled = true;
+      const generation=formGeneration;
+      const epoch=state.epoch;
+      const current=()=>activeChat()&&epoch===state.epoch&&generation===formGeneration&&!roomCreate.hidden;
       try {
         info.textContent='';
         const invitees=Array.from(friends.querySelectorAll('input:checked'),input=>input.value);
-        const room = await createGroup(post,name.value,managedGroups);
-        if (!activeChat()) return;
+        const result=await submitGroupCreation({
+          post,name:name.value,managed:managedGroups,inviterId:state.session.user.id,
+          invitees,active:activeChat,current,
+        });
+        if(!activeChat()) return;
+        const {room}=result;
         if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
-        if(managedGroups) {
-          const {failed,notice}=await sendInitialGroupInvites(post,room.id,state.session.user.id,invitees);
-          if(!activeChat()) return;
-          if(failed) {
-            info.textContent=notice;
-            name.value='';
-            for(const input of friends.querySelectorAll('input:checked')) input.checked=false;
-            paintRooms();
-            void refreshRooms();
-            return;
-          }
+        if(result.stale||!current()) {
+          paintRooms();
+          void refreshRooms();
+          return;
+        }
+        if(result.failed) {
+          info.textContent=result.notice;
+          name.value='';
+          for(const input of friends.querySelectorAll('input:checked')) input.checked=false;
+          paintRooms();
+          void refreshRooms();
+          return;
         }
         name.value='';
         roomCreate.hidden=true;
         createToggle.setAttribute('aria-expanded','false');
         selectRoom(room.id);
         void refreshRooms();
-      } catch (error) { info.textContent = error.message; }
+      } catch (error) { if(current()) info.textContent = error.message; }
       finally { submit.disabled = false; }
     } }, field('群聊名称', name), managedGroups?friends:null, submit, info);
     const createToggle = iconButton('新建群聊', 'plus', () => {
+      formGeneration++;
       roomCreate.hidden = !roomCreate.hidden;
       createToggle.setAttribute('aria-expanded', String(!roomCreate.hidden));
       if (!roomCreate.hidden) {name.focus();if(managedGroups) void loadFriends();}

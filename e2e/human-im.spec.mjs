@@ -822,3 +822,47 @@ test('a partial room list after reconnect preserves the open group and draft', a
     finally {await stop();}
   }
 });
+
+test('late group creation does not replace the conversation the user selected', async () => {
+  const button=(page,name)=>page.getByRole('button',{name,exact:true});
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  let release;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const kept='正在看的群';
+    await button(page,'新建群聊').click();
+    await page.getByLabel('群聊名称').fill(kept);
+    await button(page,'创建').click();
+    await expect(page.getByRole('heading',{name:kept,exact:true})).toBeVisible();
+    const delayed='稍后建好的群';
+    let held;
+    const responseHeld=new Promise(resolve=>{held=resolve;});
+    const allowResponse=new Promise(resolve=>{release=resolve;});
+    await page.route(origin+'/api/im/groups',async route=>{
+      const response=await route.fetch();
+      held();
+      await allowResponse;
+      await route.fulfill({response});
+    },{times:1});
+    await button(page,'新建群聊').click();
+    await page.getByLabel('群聊名称').fill(delayed);
+    await button(page,'创建').click();
+    await responseHeld;
+    await button(page,'General').click();
+    const general=page.getByRole('heading',{name:'General',exact:true});
+    await expect(general).toBeVisible();
+    await page.getByLabel('消息正文').fill('切换后保留的草稿');
+    release();
+    await expect(button(page,delayed)).toBeVisible();
+    await expect(general).toBeVisible({timeout:3000});
+    await expect(page.getByLabel('消息正文')).toHaveValue('切换后保留的草稿');
+    await button(page,delayed).click();
+    await expect(page.getByRole('heading',{name:delayed,exact:true})).toBeVisible();
+  } finally {
+    release?.();
+    try {await browser?.close();} finally {await stop();}
+  }
+});
