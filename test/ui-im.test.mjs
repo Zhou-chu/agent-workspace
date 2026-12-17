@@ -68,11 +68,19 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   }
   substitute('navigator',{mediaDevices:{getUserMedia:async()=>{if(!microphoneAllowed)throw new Error('Microphone denied by fixture');return mockStream;}}});
   substitute('MediaRecorder',TestRecorder);
-  let cookie, dropUploadReceipt=true;
+  let cookie, dropUploadReceipt=true, incompleteInviteReceipt=true;
+  const inviteRequests=[];
   const uploads=[];
   let historyCalls=0, expireNextTextSend=false, expiredTextSends=0;
   substitute('fetch', async (path,options)=>{
     const headers={...options.headers,Origin:origin,...(cookie?{Cookie:cookie}:{})};
+    if(path==='/api/humans'&&options.method==='POST') {
+      inviteRequests.push(JSON.parse(options.body));
+      if(incompleteInviteReceipt) {
+        incompleteInviteReceipt=false;
+        return Response.json({}, {status:201});
+      }
+    }
     if(path.startsWith('/api/rooms/general/messages?')) historyCalls++;
     const expired=expireNextTextSend&&options.method==='POST'&&path==='/api/rooms/general/messages';
     if(expired) {expireNextTextSend=false;delete headers.Cookie;}
@@ -131,10 +139,18 @@ test('modern IM UI handles invitations, lost upload replies, and realtime retrac
   await click('添加真人成员');
   const name=[...doc.querySelectorAll('label')].find(label=>label.textContent==='真人显示名称').querySelector('input');
   event(name.form,'submit');
-  await waitFor(()=>text().includes('Invalid name'),'empty invitation denied');
+  await waitFor(()=>text().includes('请输入 1 至 80 个字符的显示名称'),'empty invitation denied');
+  assert.deepEqual(inviteRequests,[],'empty name must not contact the server');
   name.value='Bob';
   event(name.form,'submit');
+  await waitFor(()=>text().includes('未确认成员密钥'),'incomplete invitation response');
+  assert.equal(doc.querySelector('[data-testid=human-invitation]'),null);
+  assert.equal(name.value,'Bob');
+  assert.deepEqual(inviteRequests,[{name:'Bob'}],'no automatic retry on an incomplete response');
+  event(name.form,'submit');
+  event(name.form,'submit');
   await waitFor(()=>doc.querySelector('[data-testid=human-invitation]'),'invitation shown');
+  assert.deepEqual(inviteRequests,[{name:'Bob'},{name:'Bob'}],'repeat submit must not create another account');
   await click('隐藏成员密钥');
   assert.equal(doc.querySelector('[data-testid=human-invitation]'),null);
   await click('群聊');
