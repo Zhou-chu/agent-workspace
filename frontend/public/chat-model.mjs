@@ -78,6 +78,27 @@ export function completeDraftSend(draft, receipt, defaultReplyTo) {
   return true;
 }
 
+// A response for an older message in this same room cannot complete the draft.
+export async function sendTextDraft({draft,roomId,authorId,defaultReplyTo,nextRequestId,post,isCurrent,finish}) {
+  const {payload,receipt}=beginDraftSend(draft,nextRequestId);
+  const response=await post(payload);
+  requireTextSendReceipt(response,roomId);
+  const {message}=response;
+  const mentions=message.mentions;
+  if(message.authorId!==authorId||message.body!==payload.body||
+      message.replyTo!==(payload.replyTo??null)||message.taskRef!==(payload.taskRef??null)||
+      message.attachment!=null||message.retractedAt!=null||
+      !Array.isArray(mentions)||mentions.length!==payload.mentions.length||
+      !payload.mentions.every(id=>mentions.includes(id))) {
+    throw new Error('服务未确认本次发送的消息');
+  }
+  // The original draft may no longer exist after membership or session changes.
+  if(!isCurrent()) return false;
+  const cleared=completeDraftSend(draft,receipt,defaultReplyTo);
+  await finish(draft,cleared);
+  return cleared;
+}
+
 export function mergeMessages(previous, next) {
   return [...new Map([...previous, ...next].map(message => [message.id, message])).values()];
 }

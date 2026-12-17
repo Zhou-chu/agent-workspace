@@ -633,6 +633,43 @@ test('a text receipt must identify a saved message in the originating room',()=>
   assert.doesNotThrow(()=>requireTextSendReceipt({message:{id:'saved',roomId:'room-a'}},'room-a'));
 });
 
+test('the send receipt must confirm the same author, text, mentions and reply payload',async ()=>{
+  const {sendTextDraft}=await import('../public/chat-model.mjs');
+  const draft={body:' 新消息 ',mentions:new Set(['z','a']),replyTo:'parent',taskRef:'task'};
+  const original={id:'saved',roomId:'room',authorId:'owner',body:'新消息',mentions:['a','z'],replyTo:'parent',taskRef:'task'};
+  let issued=0;
+  const sent=[];
+  const failures=[
+    {body:'更早的一条消息'}, {authorId:'another'}, {mentions:['a']},
+    {replyTo:null}, {taskRef:null}, {attachment:{}}, {retractedAt:'2026-12-17T00:00:00Z'},
+  ];
+  const send=message=>sendTextDraft({
+    draft,roomId:'room',authorId:'owner',defaultReplyTo:'parent',nextRequestId:()=>String(++issued),
+    post:async payload=>{sent.push(payload);return {message};},
+    isCurrent:()=>true,finish:(_owner,cleared)=>assert.equal(cleared,true),
+  });
+  for(const patch of failures){
+    await assert.rejects(send({...original,...patch}),/本次发送的消息/);
+    assert.equal(draft.body,' 新消息 ');
+  }
+  assert.equal(await send(original),true);
+  assert.equal(draft.body,'');
+  assert.equal(issued,1);
+  assert.equal(sent.every(payload=>payload.clientRequestId==='1'),true);
+});
+
+test('an exact send receipt cannot clear or refresh a removed draft',async ()=>{
+  const {sendTextDraft}=await import('../public/chat-model.mjs');
+  const draft={body:'消息',mentions:new Set(),replyTo:null};
+  const result=await sendTextDraft({
+    draft,roomId:'room',authorId:'owner',defaultReplyTo:null,nextRequestId:()=> 'request',
+    post:async()=>({message:{id:'saved',roomId:'room',authorId:'owner',body:'消息',mentions:[],replyTo:null,taskRef:null}}),
+    isCurrent:()=>false,finish:()=>assert.fail('detached draft must not refresh'),
+  });
+  assert.equal(result,false);
+  assert.equal(draft.body,'消息');
+});
+
 test('attachment receipt matches the conversation, media kind, filename and byte count',()=>{
   const expected={name:'笔记.txt',size:22};
   const receipt={message:{id:'file-1',roomId:'room-a',attachment:{kind:'file',...expected}}};

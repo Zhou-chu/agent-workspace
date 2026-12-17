@@ -1,4 +1,4 @@
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
@@ -753,17 +753,14 @@ async function chatPage(target, epoch) {
       event.preventDefault();
       if (submit.disabled || marker !== state.epoch) return;
       draft.body = input.value;
-      let attempt;
-      try { attempt = beginDraftSend(draft, requestId); }
-      catch (error) { info.textContent = error.message; return; }
+      if (!draft.body.trim()) { info.textContent = '请输入消息'; return; }
       submit.disabled = true;
       try {
-        requireTextSendReceipt(await post(path, attempt.payload), room.id);
-        // Persist the receipt against the originating draft, not the lifespan of
-        // the composer that submitted it. Removed rooms and sessions own no draft.
-        if (!view.isCurrent()) return;
-        const cleared = completeDraftSend(draft, attempt.receipt, thread?.id ?? null);
-        await state.finishVisibleSend?.(draft, cleared);
+        await sendTextDraft({
+          draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
+          nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
+          finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
+        });
       } catch (error) {
         if (marker === state.epoch) {
           if (error.status === 401) return mountLogin('登录已失效，请重新登录。');

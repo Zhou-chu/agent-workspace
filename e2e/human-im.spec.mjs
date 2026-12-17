@@ -739,7 +739,7 @@ for (const shape of ['scalar','unrelated']) {
   });
 }
 
-test('a lost text send receipt preserves the draft and a real retry does not duplicate the message', async () => {
+for(const receiptKind of ['lost','same-room stale']) test(`a ${receiptKind} text send receipt preserves the draft and a real retry does not duplicate the message`, async () => {
   const {origin,ownerKey,stop}=await launch();
   let browser;
   try {
@@ -755,7 +755,9 @@ test('a lost text send receipt preserves the draft and a real retry does not dup
       if(ids.length!==1) return route.continue();
       const result=await route.fetch();
       expect(result.ok()).toBeTruthy();
-      await route.fulfill({response:result,json:{}});
+      const {message}=await result.json();
+      const json=receiptKind==='lost'?{}:{message:{...message,id:'older-message',body:'同一会话里早先发送的另一条消息'}};
+      await route.fulfill({response:result,json});
     });
     await input.fill(body);
     await page.getByRole('button',{name:'发送',exact:true}).click();
