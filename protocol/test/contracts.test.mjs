@@ -140,7 +140,7 @@ test('host inventory is read-only and never includes credentials',async()=>{
   const examples=await fixture('fixtures.json');
   const api=await fixture('openapi.json');
   const route=api.paths['/api/hosts'];
-  assert.deepEqual(Object.keys(route),['get']);
+  assert.deepEqual(Object.keys(route).sort(),['get','post']);
   assert.deepEqual(route.get.security,[{humanSession:[]}]);
   assert.ok(route.get.security.every(entry=>Object.keys(entry).every(key=>api.components.securitySchemes[key])));
   assert.equal(route.get.responses['200'].content['application/json'].schema.$ref,'./schemas.json#/$defs/HostList');
@@ -172,4 +172,26 @@ test('owner status history includes only the fixed report shape and no claim rec
   assert.equal(validate('HostCheckHistory',{checks:[{...completed,status:'pending'}]}).valid,false);
   assert.equal(validate('HostCheckHistory',{checks:[{...completed,receiptId:'internal'}]}).valid,false);
   assert.equal(validate('HostCheckHistory',{checks:[{...completed,result:{...completed.result,profile:'local'}}]}).valid,false);
+});
+
+test('device provisioning receipts keep the one-time token out of revocation and inventory', async () => {
+  const {validate}=await import('../index.mjs');
+  const {HostRegister, HostRegistrationReceipt, HostRevocationReceipt}=await fixture('fixtures.json');
+  assert.equal(validate('HostRegister', HostRegister).valid,true);
+  assert.equal(validate('HostRegister', {name:'  '}).valid,false);
+  assert.equal(validate('HostRevoke', {}).valid,true);
+  assert.equal(validate('HostRegistrationReceipt',{host:HostRegistrationReceipt.host}).valid,false);
+  assert.equal(validate('HostRegistrationReceipt',{...HostRegistrationReceipt,host:{...HostRegistrationReceipt.host,status:'online'}}).valid,false);
+  assert.equal(validate('HostRevocationReceipt',HostRevocationReceipt).valid,true);
+  assert.equal(validate('HostRevocationReceipt',{...HostRevocationReceipt,token:HostRegistrationReceipt.token}).valid,false);
+  const api=await fixture('openapi.json');
+  for(const [path,request,status,response] of [
+    ['/api/hosts','HostRegister',201,'HostRegistrationReceipt'],
+    ['/api/hosts/{hostId}/revoke','HostRevoke',200,'HostRevocationReceipt'],
+  ]) {
+    const post=api.paths[path].post;
+    assert.deepEqual(post.security,[{humanSession:[]}]);
+    assert.equal(post.requestBody.content['application/json'].schema.$ref,'./schemas.json#/$defs/'+request);
+    assert.equal(post.responses[status].content['application/json'].schema.$ref,'./schemas.json#/$defs/'+response);
+  }
 });

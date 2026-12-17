@@ -182,9 +182,17 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
     assert.equal(validate('Error',await res.json()).valid,true);
   }
   assert.deepEqual(await (await list({Cookie:cookie})).json(),{hosts:[]});
-  const {host:first}=store.hosts.register(store.owner,{name:'First'});
+  async function hostMutation(path,input,requestSchema,status,responseSchema) {
+    assert.equal(validate(requestSchema,input).valid,true);
+    const response=await fetch(origin+path,{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(input)});
+    assert.equal(response.status,status);
+    const result=await response.json();
+    assert.equal(validate(responseSchema,result).valid,true);
+    return result;
+  }
+  const {host:first}=await hostMutation('/api/hosts',{name:'First'},'HostRegister',201,'HostRegistrationReceipt');
   clock+=1000;
-  const {host:second,token}=store.hosts.register(store.owner,{name:'Second'});
+  const {host:second,token}=await hostMutation('/api/hosts',{name:'Second'},'HostRegister',201,'HostRegistrationReceipt');
   store.hosts.heartbeat(store.hosts.authenticate(token),{});
   const res=await list({Cookie:cookie});
   assert.equal(res.status,200);
@@ -193,6 +201,14 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
   assert.deepEqual(data.hosts.map(h=>[h.id,h.status]),[[second.id,'online'],[first.id,'never_seen']]);
   assert.equal(data.hosts[0].lastSeenAt,new Date(clock).toISOString());
   assert.equal(data.hosts[1].lastSeenAt,null);
+  const revoke='/api/hosts/'+second.id+'/revoke';
+  const revoked=await hostMutation(revoke,{},'HostRevoke',200,'HostRevocationReceipt');
+  assert.equal(revoked.host.id,second.id);
+  assert.equal(revoked.host.status,'revoked');
+  assert.deepEqual(await hostMutation(revoke,{},'HostRevoke',200,'HostRevocationReceipt'),revoked);
+  const after=await (await list({Cookie:cookie})).json();
+  assert.equal(validate('HostList',after).valid,true);
+  assert.deepEqual(after.hosts,[revoked.host,first]);
 });
 
 test('actual status history distinguishes a completed report from a pending one',{timeout:7000},async t=>{

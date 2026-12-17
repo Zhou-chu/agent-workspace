@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentChat HTTP and realtime protocol",
-    "version": "0.11.0",
-    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms and the scoped reminder inbox, and read-only host inventory and status history. Host mutations and native sessions are not yet specified."
+    "version": "0.12.0",
+    "description": "Implemented human IM, attachments, tasks and decisions, Agent identities, workspace rooms, scoped reminders, host inventory, status history, registration and revocation. Remote execution is not part of this contract."
   },
   "paths": {
     "/api/rooms/{roomId}/messages": {
@@ -2047,6 +2047,66 @@
             }
           }
         }
+      },
+      "post": {
+        "description": "Register a named host. The credential is returned only in this creation receipt; registration alone does not make the host online.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/HostRegister"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Owner receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/HostRegistrationReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/hosts/{hostId}/status-checks": {
@@ -2075,6 +2135,89 @@
               "application/json": {
                 "schema": {
                   "$ref": "./schemas.json#/$defs/HostCheckHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Human owner required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Host not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/hosts/{hostId}/revoke": {
+      "parameters": [
+        {
+          "name": "hostId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z-]{1,80}$"
+          }
+        }
+      ],
+      "post": {
+        "description": "Revoke a registered host. Repeating revocation returns its revoked inventory record without returning a credential.",
+        "security": [
+          {
+            "humanSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas.json#/$defs/HostRevoke"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Owner receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/HostRevocationReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./schemas.json#/$defs/Error"
                 }
               }
             }

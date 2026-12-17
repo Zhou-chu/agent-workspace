@@ -1664,6 +1664,81 @@
         "checks"
       ],
       "additionalProperties": false
+    },
+    "HostRegister": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "HostRegistrationReceipt": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HostInventoryItem"
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "never_seen"
+                },
+                "lastSeenAt": {
+                  "type": "null"
+                }
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^aw_host_[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "host",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "HostRevoke": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "HostRevocationReceipt": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HostInventoryItem"
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "revoked"
+                }
+              },
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "additionalProperties": false
     }
   }
 }
