@@ -102,3 +102,40 @@ test('MCP handshake dispatches only an explicit call after initialization using 
   assert.deepEqual(output[3].result,{content:[]});
   assert.deepEqual(calls,[frames[4].params]);
 });
+
+test('MCP returns a rejected operation without waiting for upstream cleanup',async()=>{
+  let release, cancellations=0;
+  const cleanup=new Promise(resolve=>{release=resolve;});
+  const body=new ReadableStream({cancel(){cancellations++;return cleanup;}});
+  const {call}=fixture(()=>new Response(body,{status:503}));
+  const pending=call('chat_read',{roomId:'planning'});
+  let timer;
+  try {
+    const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),100);});
+    const result=await Promise.race([pending,deadline]);
+    assert.ok(result,'chat rejection must not wait for upstream cleanup');
+    assert.match(errorText(result),/HTTP 503/);
+    assert.equal(cancellations,1);
+  } finally {clearTimeout(timer);release();await pending;}
+});
+
+test('MCP keeps its reply size error when the upstream cancellation itself fails',async()=>{
+  let cancellations=0;
+  const body=new ReadableStream({
+    start(controller){controller.enqueue(new Uint8Array(1_250_001));},
+    cancel(){cancellations++;throw new Error('cleanup not acknowledged');},
+  });
+  const {call}=fixture(()=>new Response(body));
+  assert.match(errorText(await call('chat_read',{roomId:'planning'})),/exceeds the bridge limit/);
+  assert.equal(cancellations,1);
+  assert.equal(body.locked,false);
+});
+
+test('MCP distinguishes an unanswered decision from an actual choice',async()=>{
+  const args={roomId:'planning',clientRequestId:'decision-2',question:'周三开会？',options:['同意','改期'],messageRef:'m1'};
+  const decision={id:'d2',roomId:'planning',authorId:'agent-1',ownerId:'alice',taskRef:null,messageRef:'m1',
+    question:args.question,options:args.options,status:'pending',response:null,createdAt:now};
+  const {call}=fixture((_,i)=>json({decision:i===1?decision:{...decision,response:'同意'}}));
+  assert.deepEqual(unpack(await call('tasks_request_decision',args)),{decision});
+  assert.match(errorText(await call('tasks_request_decision',args)),/invalid decision/);
+});
