@@ -1296,3 +1296,16 @@ test('duplicate or incomplete member records do not prune an existing mention ch
     })();
   }
 });
+
+test('the login session requires a complete active actor and typed capabilities', () => {
+  const user={id:'owner',name:'用户',kind:'human',enabled:true};
+  const agent={id:'agent',name:'Agent',kind:'agent',enabled:false};
+  const modern={user,agents:[agent],imRealtime:true,managedGroups:false};
+  const legacy={user,agents:[]};
+  assert.equal(chatModel.readWorkspaceSession(modern),modern);
+  assert.equal(chatModel.readWorkspaceSession(legacy),legacy);
+  for(const receipt of [{}, {user:{id:'owner'},agents:[]}, {...legacy,user:{...user,enabled:false}},
+    {...legacy,agents:[user]}, {...legacy,agents:[agent,agent]}, {...legacy,imRealtime:'true'}, {...legacy,managedGroups:1}]) {
+    assert.throws(()=>chatModel.readWorkspaceSession(receipt),/无法确认登录状态/);
+  }
+});

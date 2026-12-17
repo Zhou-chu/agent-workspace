@@ -1,4 +1,4 @@
-import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -99,27 +99,31 @@ function mountLogin(text = '') {
   const submit = el('button', { class: 'primary', type: 'submit' }, '登录');
   const form = el('form', { onsubmit: async event => {
     event.preventDefault();
+    if (submit.disabled) return;
+    const generation=state.epoch;
     submit.disabled = true;
     info.textContent = '';
     try {
       await post('/api/login', { token: input.value });
       input.value = '';
-      await bootstrap();
-    } catch (error) { info.textContent = error.message; }
+      if(generation===state.epoch) await bootstrap();
+    } catch (error) { if(generation===state.epoch) info.textContent = error.message; }
     finally { submit.disabled = false; }
   } }, el('div', { class: 'login-heading' }, brandMark(), el('h1', {}, 'AgentChat')), field('访问密钥', input), submit, info);
   root.replaceChildren(el('section', { class: 'login', 'aria-label': '登录' }, form));
   if (text) input.focus();
 }
 async function bootstrap() {
+  const generation=state.epoch;
   try {
-    const session = await api('/api/session');
-    if (!session.user) return mountLogin();
-    state.session = session;
+    const receipt=await api('/api/session');
+    if(generation!==state.epoch) return;
+    const session=readWorkspaceSession(receipt);
+    state.session=session;
     await changePage('chat');
-    startRealtime();
+    if(state.session===session) startRealtime();
   } catch (error) {
-    mountLogin(error.status === 401 ? '' : error.message);
+    if(generation===state.epoch) mountLogin(error.status === 401 ? '' : error.message);
   }
 }
 let panel;

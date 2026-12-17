@@ -259,14 +259,34 @@ export function createContactSearch({active,lookup,render,report,setBusy,clear})
   };
 }
 
+function isWorkspaceActor(actor) {
+  return typeof actor?.id==='string'&&Boolean(actor.id.trim())&&
+    typeof actor.name==='string'&&Boolean(actor.name.trim())&&
+    ['human','agent'].includes(actor.kind)&&typeof actor.enabled==='boolean';
+}
+
+export function readWorkspaceSession(receipt) {
+  const user=receipt?.user;
+  if(!isWorkspaceActor(user)||!user.enabled||!Array.isArray(receipt.agents)||
+     [receipt.imRealtime,receipt.managedGroups].some(flag=>flag!==undefined&&typeof flag!=='boolean')) {
+    throw new Error('无法确认登录状态，请重新登录。');
+  }
+  const seen=new Set([user.id]);
+  for(const agent of receipt.agents) {
+    if(!isWorkspaceActor(agent)||agent.kind!=='agent'||seen.has(agent.id)) {
+      throw new Error('无法确认登录状态，请重新登录。');
+    }
+    seen.add(agent.id);
+  }
+  return receipt;
+}
+
 function readRoomMemberSnapshot(receipt) {
   const members=receipt?.members;
   const seen=new Set();
   if(!Array.isArray(members)) throw new Error('群成员列表无法确认，请重试。');
   for(const member of members) {
-    if(typeof member?.id!=='string'||!member.id.trim()||seen.has(member.id)||
-       typeof member.name!=='string'||!member.name.trim()||
-       !['human','agent'].includes(member.kind)||typeof member.enabled!=='boolean') {
+    if(!isWorkspaceActor(member)||seen.has(member.id)) {
       throw new Error('群成员列表无法确认，请重试。');
     }
     seen.add(member.id);

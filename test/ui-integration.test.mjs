@@ -142,8 +142,25 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
   await t.test('chat uses room membership, explicit mentions and safe idempotent retry', async () => {
     await h.login('wrong-synthetic-key');
     await h.wait(() => h.d.querySelector('.login [role=alert]').textContent.length > 0, 'login fails');
+    let loginPosts=0, incompleteSession=true;
+    h.intercept((call,work)=>{
+      if(call.method==='POST'&&call.path==='/api/login') loginPosts++;
+      if(incompleteSession&&call.path==='/api/session') {
+        incompleteSession=false;
+        return new Response(JSON.stringify({user:{id:'owner'},agents:[]}));
+      }
+      return work();
+    });
+    await h.login();
+    await h.text('无法确认登录状态，请重新登录。');
+    assert.equal(h.d.querySelector('#login-token').value,'');
+    assert.equal(h.d.querySelector('.composer'),null);
+    assert.equal(loginPosts,1);
+    await h.login();
     await h.login();
     await h.element('.composer');
+    assert.equal(loginPosts,2,'repeat form submission must not create a second session');
+    h.intercept(null);
     const agentKey = await createAgent(h);
     await h.click('停用');
     await h.find('.badge', '已停用身份');
