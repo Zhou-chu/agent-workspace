@@ -1123,3 +1123,41 @@ test('an immediately failing recorder cannot set the composer back to recording'
   });
   assert.deepEqual(effects, ['track stopped', 'recorder failed']);
 });
+
+test('human invitation submits one normalized request while a prior request is in flight',async()=>{
+  const calls=[];
+  let resolve;
+  const create=chatModel.createHumanInvitation((path,data)=>{
+    calls.push([path,data]);
+    return new Promise(done=>{resolve=done;});
+  });
+  const submitted=create('  Alice  ');
+  assert.equal(await create('Alice'),null);
+  assert.deepEqual(calls,[['/api/humans',{name:'Alice'}]]);
+  const token='aw_human_'+'a'.repeat(43);
+  resolve({human:{id:'alice-id',name:'Alice',kind:'human',enabled:true},token});
+  assert.equal(await submitted,token);
+});
+
+test('human invitation rejects incomplete or mismatched receipts without automatic retry',async()=>{
+  let calls=0;
+  const ready={human:{id:'bob-id',name:'Bob',kind:'human',enabled:true},token:'aw_human_'+'b'.repeat(43)};
+  const responses=[{}, {...ready,token:''}, {...ready,human:{...ready.human,name:'Other'}}, ready];
+  const create=chatModel.createHumanInvitation(async()=>responses[calls++]);
+  await assert.rejects(create('  '),/显示名称/);
+  assert.equal(calls,0);
+  for(let i=0;i<3;i++) {
+    await assert.rejects(create('Bob'),/未确认成员密钥/);
+    assert.equal(calls,i+1);
+  }
+  assert.equal(await create('Bob'),ready.token);
+});
+
+test('a failed human invitation releases the pending submission without repeating the request',async()=>{
+  let calls=0;
+  const create=chatModel.createHumanInvitation(async()=>{calls++;throw new Error('连接失败');});
+  await assert.rejects(create('Alice'),/连接失败/);
+  assert.equal(calls,1);
+  await assert.rejects(create('Bob'),/连接失败/);
+  assert.equal(calls,2);
+});

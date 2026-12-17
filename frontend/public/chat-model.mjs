@@ -579,3 +579,26 @@ export function createHistoryRefreshQueue({ active, modern, hasMore, load }) {
     }
   };
 }
+
+// The server creates a new account on each POST. Coalesce repeat clicks and
+// never display a key until the response identifies the requested new member.
+export function createHumanInvitation(post) {
+  let pending=false;
+  return async function invite(name) {
+    if(pending) return null;
+    const displayName=name.trim();
+    if(!displayName||displayName.length>80) throw new Error('请输入 1 至 80 个字符的显示名称。');
+    pending=true;
+    try {
+      const {human,token}=await post('/api/humans',{name:displayName})??{};
+      if(typeof token!=='string'||!/^aw_human_[A-Za-z0-9_-]{43}$/.test(token)||
+         typeof human?.id!=='string'||!human.id.trim()||human.kind!=='human'||
+         human.enabled!==true||human.name!==displayName) {
+        throw new Error('未确认成员密钥。请先核对成员是否已创建，再决定是否重新提交。');
+      }
+      return token;
+    } finally {
+      pending=false;
+    }
+  };
+}

@@ -1,10 +1,11 @@
-import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
+const createHumanInvite=createHumanInvitation(post);
 
 const root = document.querySelector('main');
 const state = {
@@ -1205,9 +1206,12 @@ function settingsPage(target) {
     const send=el('button',{type:'submit',class:'primary'},'生成成员密钥');
     panel.append(el('form',{onsubmit:async event=>{
       event.preventDefault();
+      if(send.disabled) return;
       send.disabled=true;
+      feedback.replaceChildren();
       try {
-        const {token}=await post('/api/humans',{name:name.value});
+        const token=await createHumanInvite(name.value);
+        if(token===null) return;
         name.value='';
         feedback.replaceChildren(el('p',{},'仅在此显示，请通过可信渠道交给成员。'),
           el('code',{'data-testid':'human-invitation',class:'secret'},token),
