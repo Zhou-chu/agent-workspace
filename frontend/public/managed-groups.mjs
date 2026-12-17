@@ -47,6 +47,17 @@ async function sendGroupInvite(post,roomId,inviterId,userId) {
   }
 }
 
+export async function createGroup(post, rawName, managed) {
+  const name=rawName.trim();
+  if(!name) throw new Error('请输入群聊名称。');
+  const {room}=await post(managed?endpoint:'/api/rooms',{name})??{};
+  if(typeof room?.id!=='string'||!room.id.trim()||room.name!==name||
+     (managed&&(room.kind!=='group'||room.managed!==true))) {
+    throw new Error('未确认群聊已创建。请先核对会话列表，再决定是否重新提交。');
+  }
+  return room;
+}
+
 export async function sendInitialGroupInvites(post,roomId,inviterId,userIds) {
   const outcomes=await Promise.allSettled(userIds.map(userId=>sendGroupInvite(post,roomId,inviterId,userId)));
   return groupInviteSummary(outcomes);

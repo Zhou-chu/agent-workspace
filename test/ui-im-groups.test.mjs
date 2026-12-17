@@ -52,6 +52,7 @@ test('managed group UI exercises real admission, roles, announcements and member
     message(data){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}));}
   }
   let cookie, holdReviewRefresh=false, failNextInvitation=false, failNextContacts=false;
+  let groupCreatePosts=0, incompleteGroup=false;
   const reviewRefresh=Promise.withResolvers();
   t.after(reviewRefresh.resolve);
   install('document',doc);
@@ -59,6 +60,13 @@ test('managed group UI exercises real admission, roles, announcements and member
   install('WebSocket',FixtureSocket);
   install('setInterval',()=>0);
   install('fetch',async (path,options)=>{
+    if(path==='/api/im/groups'&&options.method==='POST'){
+      groupCreatePosts++;
+      if(incompleteGroup){
+        incompleteGroup=false;
+        return new Response(JSON.stringify({room:{name:'技术组'}}),{status:201});
+      }
+    }
     if(failNextContacts&&path==='/api/contacts'&&options.method==='GET'){
       const failure=failNextContacts;
       failNextContacts=false;
@@ -131,9 +139,19 @@ test('managed group UI exercises real admission, roles, announcements and member
   groupName.value='技术组';
   const pickBob=await until(()=>input('Bob'),'Bob selection');
   pickBob.checked=true;
+  incompleteGroup=true;
+  submit(groupName);
+  await until(()=>doc.body.textContent.includes('未确认群聊已创建'),'incomplete group receipt');
+  assert.equal(groupName.value,'技术组');
+  assert.ok(pickBob.checked);
+  assert.equal(invites(bob).length,0);
+  assert.equal(groupCreatePosts,1);
+  submit(groupName);
   submit(groupName);
   await until(()=>doc.querySelector('.conversation h1')?.textContent==='技术组','new conversation');
   roomId=doc.querySelector('.room[aria-current=true]').dataset.room;
+  assert.equal(groupCreatePosts,2);
+  assert.equal(invites(bob).length,1);
   assert.equal(invites(bob)[0].status,'pending_acceptance');
   await openMembers();
   assert.equal(role('Alice'),'群主');

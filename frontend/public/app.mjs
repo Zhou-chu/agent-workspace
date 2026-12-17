@@ -1,7 +1,7 @@
 import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
-import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
+import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
@@ -389,11 +389,13 @@ async function chatPage(target, epoch) {
     }
     const submit = el('button', { type: 'submit', class: 'primary' }, '创建');
     const add = el('form', { class: 'inline-form', onsubmit: async event => {
-      event.preventDefault(); submit.disabled = true;
+      event.preventDefault();
+      if(submit.disabled) return;
+      submit.disabled = true;
       try {
         info.textContent='';
         const invitees=Array.from(friends.querySelectorAll('input:checked'),input=>input.value);
-        const { room } = await post(managedGroups?'/api/im/groups':'/api/rooms', { name: name.value.trim() });
+        const room = await createGroup(post,name.value,managedGroups);
         if (!activeChat()) return;
         if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
         if(managedGroups) {

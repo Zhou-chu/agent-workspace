@@ -145,3 +145,21 @@ test('group refresh coalesces invalidations and publishes only the latest result
   assert.equal(pending.length,4);
   assert.deepEqual(seen,['latest','current failure']);
 });
+
+test('group creation dispatch checks the name and the exact receipt contract', async () => {
+  const { createGroup } = await import('../public/managed-groups.mjs');
+  const calls=[];
+  let room={id:'new-group',name:'研究组',kind:'group',managed:true,unread:0};
+  const post=async (path,body)=>{calls.push({path,body});return {room};};
+  await assert.rejects(createGroup(post,'   ',true),/请输入群聊名称/);
+  assert.deepEqual(calls,[]);
+  assert.equal(await createGroup(post,' 研究组 ',true),room);
+  assert.deepEqual(calls,[{path:'/api/im/groups',body:{name:'研究组'}}]);
+  for(const receipt of [undefined, {...room,id:' '}, {...room,name:'别的群'}, {...room,kind:'direct'}, {...room,managed:false}]) {
+    room=receipt;
+    await assert.rejects(createGroup(post,'研究组',true),/未确认群聊已创建/);
+  }
+  room={id:'legacy',name:'研究组'};
+  assert.equal(await createGroup(post,'研究组',false),room);
+  assert.deepEqual(calls.at(-1),{path:'/api/rooms',body:{name:'研究组'}});
+});
