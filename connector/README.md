@@ -8,6 +8,8 @@ This dependency-free Node 24 connector reports **only** a host heartbeat and res
 
 Run only one connector process per state directory. The local SQLite journal binds the origin and host token fingerprint and preserves the exact request and response custody across restart. After a transport interruption, the connector resumes the same receipt before requesting a new one; the server remains the authoritative state. Five consecutive temporary failures cause nonzero exit instead of unbounded fast retry. Authentication rejection stops polling. Revoke the old host and use a fresh local state directory for a new enrollment after reconciling any old pending checks.
 
+The status protocol and polling state machine are independently unit tested without SQLite or a network listener. The connector CLI and durable journal still run separate restart and local HTTP integration tests.
+
 A loopback HTTP check does not certify a separate host, Tailnet, or any native Harness.
 
 ## Optional MCP stdio chat bridge

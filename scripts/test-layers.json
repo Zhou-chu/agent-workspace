@@ -31,6 +31,7 @@
   "test/architecture-gate.test.mjs": "integration",
   "test/artifact-service-unit.test.mjs": "unit",
   "test/attachment-service.test.mjs": "unit",
+  "test/connector-status-core-unit.test.mjs": "unit",
   "test/connector-status.test.mjs": "integration",
   "test/core-hosts.test.mjs": "integration",
   "test/core-im-contacts.test.mjs": "integration",
