@@ -22,6 +22,33 @@ export function requireRetractionReceipt(receipt, roomId, messageId) {
   }
 }
 
+export function createRetractionQueue() {
+  const pending = new Map();
+  return {
+    pending: messageId => pending.has(messageId),
+    clear: () => pending.clear(),
+    async retract({roomId, messageId, control, send, refresh, onError, findControl}) {
+      if (pending.has(messageId)) return;
+      const attempt = {};
+      pending.set(messageId,attempt);
+      control.disabled = true;
+      try {
+        requireRetractionReceipt(await send(), roomId, messageId);
+        await refresh();
+      } catch (error) {
+        onError(error);
+      } finally {
+        if (pending.get(messageId) === attempt) {
+          pending.delete(messageId);
+          // A live repaint may replace the control while a request is in flight.
+          const current = findControl();
+          if (current) current.disabled = false;
+        }
+      }
+    },
+  };
+}
+
 export function requireAttachmentReceipt(receipt, roomId, kind, file) {
   requireTextSendReceipt(receipt, roomId);
   const attachment = receipt.message.attachment;

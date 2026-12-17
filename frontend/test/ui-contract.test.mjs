@@ -1024,3 +1024,61 @@ test('several live notifications during history loading schedule just one append
   await first;
   assert.deepEqual(calls, [[false, false], [true, false]]);
 });
+
+test('retraction is single-flight across repaint and releases the current control on failure',async()=>{
+  let reject;
+  const submitted=[];
+  const retractions=chatModel.createRetractionQueue();
+  const original={disabled:false}, replacement={disabled:true};
+  const first=retractions.retract({
+    roomId:'room',messageId:'message',control:original,
+    send:()=>{submitted.push('message');return new Promise((_,fail)=>{reject=fail;});},
+    refresh:()=>assert.fail('must not refresh on failure'),
+    onError:error=>submitted.push(error.message),
+    findControl:()=>replacement,
+  });
+  assert.equal(original.disabled,true);
+  assert.equal(retractions.pending('message'),true);
+  await retractions.retract({messageId:'message',send:()=>assert.fail('duplicate request')});
+  reject(new Error('offline'));
+  await first;
+  assert.deepEqual(submitted,['message','offline']);
+  assert.equal(retractions.pending('message'),false);
+  assert.equal(replacement.disabled,false);
+});
+
+test('retraction refreshes only after a matching receipt and permits retry',async()=>{
+  const retractions=chatModel.createRetractionQueue(), effects=[];
+  const send=messageId=>({roomId:'room',messageId:'message',control:{},
+    send:async()=>({message:{id:messageId,roomId:'room',retractedAt:'2026-12-17T00:00:00Z'}}),
+    refresh:async()=>effects.push('refresh'),onError:()=>effects.push('error'),
+    findControl:()=>null,
+  });
+  await retractions.retract(send('wrong-message'));
+  await retractions.retract(send('message'));
+  assert.deepEqual(effects,['error','refresh']);
+  assert.equal(retractions.pending('message'),false);
+});
+
+test('an older session cannot release a new session’s pending retraction',async()=>{
+  const retractions=chatModel.createRetractionQueue();
+  const completed={message:{id:'message',roomId:'room',retractedAt:'2026-12-17T00:00:00Z'}};
+  const releases=[];
+  const next={disabled:false};
+  const run=control=>retractions.retract({
+    roomId:'room',messageId:'message',control,
+    send:()=>new Promise(resolve=>releases.push(()=>resolve(completed))),
+    refresh:()=>{},onError:error=>assert.fail(error.message),findControl:()=>next,
+  });
+  const old=run({disabled:false});
+  retractions.clear();
+  const current=run(next);
+  releases[0]();
+  await old;
+  assert.equal(retractions.pending('message'),true);
+  assert.equal(next.disabled,true);
+  releases[1]();
+  await current;
+  assert.equal(retractions.pending('message'),false);
+  assert.equal(next.disabled,false);
+});

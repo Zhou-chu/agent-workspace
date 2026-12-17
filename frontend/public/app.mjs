@@ -1,4 +1,4 @@
-import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, checkedHistoryCursor, collectRoomPages, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, mergeMessages, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -21,7 +21,7 @@ const storage = {
 };
 const themes = ['system', 'light', 'dark'];
 const roomViews = createRoomViewCache();
-const pendingRetractions = new Map();
+const retractions = createRetractionQueue();
 let theme = storage.get('workspace.theme');
 if (!themes.includes(theme)) theme = 'system';
 document.documentElement.dataset.theme = theme;
@@ -90,7 +90,7 @@ function mountLogin(text = '') {
   state.roomId = null;
   state.thread = null;
   roomViews.clear();
-  pendingRetractions.clear();
+  retractions.clear();
   state.mobile = false;
   const info = notice('alert');
   info.textContent = text;
@@ -551,30 +551,17 @@ async function chatPage(target, epoch) {
       if (!thread && !message.replyTo) actions.append(iconButton('查看线程', 'thread', () => {
         state.thread = message; openRoom(); chat.querySelector('h1')?.focus();
       }, { class: 'subtle reply' }, true));
-      if(state.session.imRealtime && message.authorId===state.session.user.id) actions.append(button('撤回',async event=>{
-        if(pendingRetractions.has(message.id)) return;
-        const attempt={};
-        pendingRetractions.set(message.id,attempt);
-        event.currentTarget.disabled=true;
-        try {
-          const receipt=await post(path+'/'+encodeURIComponent(message.id)+'/retract',{});
-          requireRetractionReceipt(receipt,room.id,message.id);
-          await refresh(true,true);
-        }
-        catch(error) {
+      if(state.session.imRealtime && message.authorId===state.session.user.id) actions.append(button('撤回',event=>retractions.retract({
+        roomId:room.id, messageId:message.id, control:event.currentTarget,
+        send:()=>post(path+'/'+encodeURIComponent(message.id)+'/retract',{}),
+        refresh:()=>refresh(true,true),
+        onError:error=>{
           if(marker!==state.epoch) return;
           if(error.status===401) mountLogin('登录已失效，请重新登录。');
           else info.textContent='未能撤回消息：'+error.message;
-        }
-        finally {
-          if(pendingRetractions.get(message.id)===attempt) {
-            pendingRetractions.delete(message.id);
-            // Live updates can replace the original button during the request.
-            const button=[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id);
-            if(button) button.disabled=false;
-          }
-        }
-      },{class:'subtle','aria-label':'撤回','data-retract':message.id,...(pendingRetractions.has(message.id)?{disabled:''}:{})}));
+        },
+        findControl:()=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id),
+      }),{class:'subtle','aria-label':'撤回','data-retract':message.id,...(retractions.pending(message.id)?{disabled:''}:{})}));
       content.append(actions);
       return el('li', { class: 'message', 'data-message': message.id }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, avatar), content);
     }
