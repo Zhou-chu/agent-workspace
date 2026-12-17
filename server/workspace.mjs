@@ -68,6 +68,26 @@ export function planTaskTransition(actor, row, status, expectedVersion, hasUnacc
   return true;
 }
 
+// Canonical format is tied to persisted retry receipts. Keep field and option order stable.
+export function normalizeDecisionRequest(input) {
+  const roomId = str(input.roomId,'roomId',80), question = str(input.question,'question',2000), taskRef = optional(input.taskRef,'taskRef');
+  const requestId = optional(input.clientRequestId,'clientRequestId',100), messageRef = optional(input.messageRef,'messageRef');
+  if (requestId!==null && !/^[A-Za-z0-9_-]{1,100}$/.test(requestId)) reject(400,'Invalid clientRequestId');
+  if (!Array.isArray(input.options) || input.options.length<2 || input.options.length>12) reject(400,'Provide 2 to 12 distinct options');
+  const options = input.options.map(x=>str(x,'option',120).trim());
+  if (new Set(options).size!==options.length) reject(400,'Options must be distinct');
+  const requestHash = requestId===null ? null : digest(JSON.stringify([roomId,taskRef,messageRef,question,options]));
+  return {roomId,question,taskRef,requestId,messageRef,options,requestHash};
+}
+
+// Membership and ownership are checked in the transaction before planning a write.
+export function planDecisionResolution(row,response) {
+  if (row.response===response) return false;
+  if (row.status!=='pending') reject(409,'Decision is already resolved');
+  if (!JSON.parse(row.options).includes(response)) reject(400,'Response must be one of the offered options');
+  return true;
+}
+
 export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -405,13 +425,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       return all(decisionSelect + ' JOIN members m ON m.room_id=d.room_id WHERE m.actor_id=? AND (a.owner_id=? OR d.author_id=?) ORDER BY d.created_at DESC,d.rowid DESC LIMIT 100',me.id,me.id,me.id).map(decision);
     },
     createDecision(a,input) {
-      const roomId = str(input.roomId,'roomId',80), question = str(input.question,'question',2000), taskRef = optional(input.taskRef,'taskRef');
-      const requestId = optional(input.clientRequestId,'clientRequestId',100), messageRef = optional(input.messageRef,'messageRef');
-      if (requestId!==null && !/^[A-Za-z0-9_-]{1,100}$/.test(requestId)) reject(400,'Invalid clientRequestId');
-      if (!Array.isArray(input.options) || input.options.length<2 || input.options.length>12) reject(400,'Provide 2 to 12 distinct options');
-      const options = input.options.map(x=>str(x,'option',120).trim());
-      if (new Set(options).size!==options.length) reject(400,'Options must be distinct');
-      const requestHash = requestId===null ? null : digest(JSON.stringify([roomId,taskRef,messageRef,question,options]));
+      const {roomId,question,taskRef,requestId,messageRef,options,requestHash} = normalizeDecisionRequest(input);
       return tx(() => {
         const me = requireActor(a);
         requireMembership(me,roomId);
@@ -438,9 +452,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const row = getDecision(decisionId);
         if (!row || row.owner_id!==a.id) reject(404,'Decision not found');
         requireMembership(a,row.room_id);
-        if (row.response===response) return decision(row);
-        if (row.status!=='pending') reject(409,'Decision is already resolved');
-        if (!JSON.parse(row.options).includes(response)) reject(400,'Response must be one of the offered options');
+        if (!planDecisionResolution(row,response)) return decision(row);
         run("UPDATE decisions SET response=?,status='resolved' WHERE id=?",response,decisionId);
         return decision(getDecision(decisionId));
       });

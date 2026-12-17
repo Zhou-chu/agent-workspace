@@ -42,6 +42,7 @@
   "test/coverage-diagnostics.test.mjs": "unit",
   "test/deploy-bootstrap.test.ps1": "integration",
   "test/deploy-desktop.test.mjs": "unit",
+  "test/decision-policy-unit.test.mjs": "unit",
   "test/deploy-lifecycle.test.mjs": "integration",
   "test/download-presentation.test.mjs": "unit",
   "test/group-friend-loader-unit.test.mjs": "unit",
