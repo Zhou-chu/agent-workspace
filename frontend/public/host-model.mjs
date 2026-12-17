@@ -10,3 +10,33 @@ export const hostStatus = value => hostLabels.get(value) ?? '未知';
 export const checkStatus = value => checkLabels.get(value) ?? '未知';
 export const mayRequestCheck = value => value === 'online';
 export const nextCheckRequestId = (unacknowledged, create) => unacknowledged ?? create();
+
+export function createHostListModel(initial) {
+  let hosts = initial;
+  let revision = 0;
+  return {
+    list: () => hosts,
+    add(host) {
+      revision++;
+      hosts = [host, ...hosts.filter(item => item.id !== host.id)];
+    },
+    replace(host) {
+      revision++;
+      hosts = hosts.map(item => item.id === host.id ? host : item);
+    },
+    async refresh(load, isActive = () => true) {
+      const ticket = ++revision;
+      const current = () => ticket === revision && isActive();
+      let next;
+      try {
+        next = await load();
+      } catch (error) {
+        if (!current()) return false;
+        throw error;
+      }
+      if (!current()) return false;
+      hosts = next;
+      return true;
+    },
+  };
+}

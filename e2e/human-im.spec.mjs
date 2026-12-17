@@ -918,3 +918,39 @@ test('a withdrawn entry hides stale mentions, reply and media from the history v
     try {await browser?.close();} finally {await stop();}
   }
 });
+
+test('an older device list cannot hide a newly registered device', async () => {
+  const {origin, ownerKey, stop} = await launch();
+  let browser, release;
+  try {
+    browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page = await browser.newPage();
+    await login(page, origin, ownerKey);
+    await page.getByRole('button', {name:'Agent 与设备', exact:true}).click();
+    await page.getByRole('button', {name:'设备', exact:true}).click();
+    const refresh = page.getByRole('button', {name:'刷新设备', exact:true});
+    let snapshotReady = false;
+    const delayed = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/hosts', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      expect(await response.json()).toEqual({hosts:[]});
+      snapshotReady = true;
+      await delayed;
+      await route.fulfill({response});
+    });
+    await refresh.click();
+    await expect.poll(() => snapshotReady).toBe(true);
+    await page.getByText('登记新设备', {exact:true}).click();
+    await page.getByLabel('设备名称').fill('验收设备');
+    await page.getByRole('button', {name:'登记设备', exact:true}).click();
+    const device = page.getByRole('heading', {name:'验收设备', exact:true});
+    await expect(device).toBeVisible();
+    release();
+    await expect(refresh).toBeEnabled();
+    await expect(device).toBeVisible();
+  } finally {
+    release?.();
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});

@@ -1,5 +1,5 @@
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -944,7 +944,7 @@ async function agentsPage(target, epoch) {
   const [agentsResult, hostResult] = await Promise.all([api('/api/agents'), owner ? api('/api/hosts') : { hosts: [] }]);
   if (epoch !== state.epoch) return;
   const agents = agentsResult.agents;
-  let hosts = hostResult.hosts;
+  const devices = createHostListModel(hostResult.hosts);
   state.session.agents = agents;
   const page = pageFrame(target, 'Agent 与设备');
   const agentList = el('div');
@@ -1020,7 +1020,7 @@ async function agentsPage(target, epoch) {
     try {
       const output = await post('/api/hosts', { name: hostName.value.trim() });
       if (state.epoch !== epoch) return;
-      hosts = [output.host, ...hosts];
+      devices.add(output.host);
       hostName.value = '';
       paintHosts();
       if (!hostList.hidden) hostKey.replaceChildren(el('p', {}, '密钥只显示一次，请在设备上安全保存。未连接之前，登记不代表设备在线。'),
@@ -1032,8 +1032,8 @@ async function agentsPage(target, epoch) {
   hostRegisterBox.addEventListener('toggle', () => { if (!hostRegisterBox.open) clearDeviceSecret(); });
   async function reloadHosts() {
     try {
-      hosts = (await api('/api/hosts')).hosts;
-      if (state.epoch === epoch) { paintHosts(); listError.textContent = ''; }
+      const applied = await devices.refresh(async () => (await api('/api/hosts')).hosts, () => state.epoch === epoch);
+      if (applied) { paintHosts(); listError.textContent = ''; }
     } catch (error) { listError.textContent = error.message; }
   }
   const refreshDevices = button('刷新设备', async () => {
@@ -1043,7 +1043,7 @@ async function agentsPage(target, epoch) {
   let hostRowGeneration = 0;
   function paintHosts() {
     const render = ++hostRowGeneration;
-    hostRows.replaceChildren(listRows(hosts, host => {
+    hostRows.replaceChildren(listRows(devices.list(), host => {
       const path = '/api/hosts/' + encodeURIComponent(host.id);
       const panel = el('div', { class: 'stack' });
       const checkRows = el('div');
@@ -1100,7 +1100,7 @@ async function agentsPage(target, epoch) {
           confirmed.disabled = true;
           try {
             const { host: updated } = await post(path + '/revoke', {});
-            hosts = hosts.map(item => item.id === updated.id ? updated : item);
+            devices.replace(updated);
             if (state.epoch === epoch) paintHosts();
           } catch (error) { info.textContent = error.message; }
           finally { busyHosts.delete(host.id); confirmed.disabled = false; }
