@@ -1,4 +1,4 @@
-import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -764,11 +764,11 @@ async function chatPage(target, epoch) {
       userId:state.session.user.id,roomId:room.id,active:()=>marker===state.epoch,onLeave:discardManagedRoom,
     }) : null;
     const memberPanel = group?.panel ?? el('div', { class: 'member-panel', hidden: '' });
-    async function refreshMembers() {
-      try {
-        const result = await api(roomPath + '/members');
-        if (marker !== state.epoch) return;
-        members = result.members.filter(actor => actor.enabled !== false);
+    const refreshMembers=createRoomMemberRefresh({
+      active:()=>marker===state.epoch,
+      load:()=>api(roomPath+'/members'),
+      publish:next=>{
+        members=next;
         for (const id of draft.mentions) if (!members.some(actor => actor.id === id)) draft.mentions.delete(id);
         for (const actor of members) agentsById.set(actor.id, actor);
         paintMentions();
@@ -787,10 +787,9 @@ async function chatPage(target, epoch) {
             }) : null));
         }
         memberPanel.replaceChildren(el('h2', {}, '群成员'), rows, alert);
-      } catch (error) {
-        if (marker === state.epoch) memberPanel.replaceChildren(el('p', { role: 'alert' }, error.message), button('重试成员列表', () => refreshMembers()));
-      }
-    }
+      },
+      report:error=>memberPanel.replaceChildren(el('p', { role: 'alert' }, error.message), button('重试成员列表', () => refreshMembers())),
+    });
     const memberButton = iconButton('成员', 'people', () => {
       memberPanel.hidden = !memberPanel.hidden;
       memberButton.setAttribute('aria-expanded', String(!memberPanel.hidden));

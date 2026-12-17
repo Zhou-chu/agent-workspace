@@ -259,6 +259,36 @@ export function createContactSearch({active,lookup,render,report,setBusy,clear})
   };
 }
 
+function readRoomMemberSnapshot(receipt) {
+  const members=receipt?.members;
+  const seen=new Set();
+  if(!Array.isArray(members)) throw new Error('群成员列表无法确认，请重试。');
+  for(const member of members) {
+    if(typeof member?.id!=='string'||!member.id.trim()||seen.has(member.id)||
+       typeof member.name!=='string'||!member.name.trim()||
+       !['human','agent'].includes(member.kind)||typeof member.enabled!=='boolean') {
+      throw new Error('群成员列表无法确认，请重试。');
+    }
+    seen.add(member.id);
+  }
+  return members.filter(member=>member.enabled);
+}
+
+export function createRoomMemberRefresh({active,load,publish,report}) {
+  let sequence=0;
+  return async function refresh() {
+    if(!active()) return;
+    const request=++sequence;
+    const current=()=>active()&&request===sequence;
+    try {
+      const receipt=await load();
+      if(current()) publish(readRoomMemberSnapshot(receipt));
+    } catch(error) {
+      if(current()) report(error);
+    }
+  };
+}
+
 export function contactAction(status) {
   if (status === 'none') return {path:'/api/contacts/request',label:'发起好友申请'};
   if (status === 'incoming') return {path:'/api/contacts/accept',label:'接受好友申请'};

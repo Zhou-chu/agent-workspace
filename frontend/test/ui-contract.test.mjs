@@ -1262,3 +1262,37 @@ test('contact mutations recover after a failed receipt and only refresh a confir
   assert.deepEqual(events,['','服务未返回当前联系人的好友回执','','已接受好友申请。','refresh']);
   assert.equal(count,2);
 });
+
+test('a member refresh publishes only the latest valid active-room snapshot', async () => {
+  const older=Promise.withResolvers(), newest=Promise.withResolvers();
+  let active=true;
+  const tasks=[older.promise,newest.promise,Promise.resolve({members:[null]})];
+  const published=[],errors=[];
+  const refresh=chatModel.createRoomMemberRefresh({
+    active:()=>active,load:()=>tasks.shift(),
+    publish:members=>published.push(members.map(actor=>actor.id)),
+    report:error=>errors.push(error.message),
+  });
+  const slow=refresh(), quick=refresh();
+  newest.resolve({members:[{id:'human',name:'用户',kind:'human',enabled:true},{id:'disabled',name:'停用',kind:'agent',enabled:false}]});
+  await quick;
+  older.resolve({members:[{id:'obsolete',name:'旧数据',kind:'agent',enabled:true}]});
+  await slow;
+  await refresh();
+  active=false;
+  await refresh();
+  assert.deepEqual(published,[['human']]);
+  assert.deepEqual(errors,['群成员列表无法确认，请重试。']);
+  assert.equal(tasks.length,0);
+});
+
+test('duplicate or incomplete member records do not prune an existing mention choice', async () => {
+  const a={id:'a',name:'Agent A',kind:'agent',enabled:true};
+  for(const roster of [[a,a],[{...a,name:' '}],[{...a,kind:'unknown'}],[{...a,enabled:'false'}],null]) {
+    await chatModel.createRoomMemberRefresh({
+      active:()=>true,load:async()=>({members:roster}),
+      publish:()=>assert.fail('invalid roster must not replace the current choice'),
+      report:error=>assert.match(error.message,/群成员列表无法确认/),
+    })();
+  }
+});

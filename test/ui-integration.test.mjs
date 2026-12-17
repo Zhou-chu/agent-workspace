@@ -217,6 +217,19 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
   await h.click('@Alpha');
   await h.click('@Alpha ×');
   await h.click('@Alpha');
+  h.intercept((call,work)=>call.method==='GET'&&call.path.endsWith('/members')
+    ? new Response(JSON.stringify({members:[{id:'',name:'Bad roster',kind:'agent',enabled:true}]}))
+    : work());
+  await h.click('成员');
+  await h.text('群成员列表无法确认，请重试。');
+  assert.ok(h.named('button','@Alpha ×'),'unconfirmed member list must preserve the current explicit mention');
+  h.intercept((call,work)=>{
+    if(call.method==='POST'&&call.path.endsWith('/messages')) sends.push(call.body);
+    return work();
+  });
+  await h.click('重试成员列表');
+  await h.find('button','移出群聊');
+  await h.click('成员');
   beginSend('explicit mention');
   await h.find('.message .body', 'explicit mention');
   assert.equal((await reminders()).length, 1);
