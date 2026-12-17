@@ -60,6 +60,9 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   });
   let releaseSearch, releaseClosedSearch;
   let bobLookups=0, invalidDirectory=false;
+  let holdDirect=false, directStarted=false;
+  const releaseDirect=Promise.withResolvers();
+  t.after(releaseDirect.resolve);
   substitute('fetch',async (path,options)=>{
     if(path.startsWith('/api/contacts/search?')&&releaseSearch===undefined) {
       await new Promise(resolve=>{releaseSearch=resolve;});
@@ -72,6 +75,11 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
       new URL(path,origin).searchParams.get('q')==='invalid receipt fixture') {
       invalidDirectory=false;
       return Response.json({people:[{id:'',name:'Wrong receipt',status:'none'}]});
+    }
+    if(path==='/api/direct'&&holdDirect) {
+      holdDirect=false;
+      directStarted=true;
+      await releaseDirect.promise;
     }
     if(path.endsWith('/read')) {
       const {cursor}=JSON.parse(options.body);
@@ -174,6 +182,16 @@ test('human contacts UI persists reciprocal friendship, private chat, and foregr
   await click('接受好友申请');
   await until(()=>doc.body.textContent.includes('已接受好友申请。'),'accept receipt');
   await verifyContacts(cookie,{friends:[{id:'owner',name:'Alice'}],incoming:[],outgoing:[]});
+  const bobContacts=buttonNamed('联系人');
+  holdDirect=true;
+  const previousAction=await click('发消息');
+  await until(()=>directStarted,'direct receipt pending');
+  await click('联系人');
+  assert.equal(bobContacts.getAttribute('aria-expanded'),'false');
+  await click('联系人');
+  releaseDirect.resolve();
+  await until(()=>!previousAction.disabled,'direct request finished');
+  assert.equal(bobContacts.getAttribute('aria-expanded'),'true','a dismissed contacts action must not navigate after reopening');
   await click('发消息');
   const room=await until(()=>activeRoom()?.getAttribute('aria-label')==='Alice'&&activeRoom(),'Alice private conversation');
   assert.equal(contacts.isConnected,false);

@@ -1221,3 +1221,44 @@ test('a group resync reads only one additional page beyond the previously loaded
   assert.equal(result.nextCursor,'60');
   assert.equal(result.hasMore,true);
 });
+
+test('a pending direct-chat action cannot navigate after contacts is closed and reopened', async () => {
+  const delayed=Promise.withResolvers();
+  const calls=[],opened=[],notices=[],errors=[];
+  const action=chatModel.createContactActions({
+    post:(path,body)=>{calls.push({path,body});return calls.length===1?delayed.promise:Promise.resolve({room:{id:'dm',kind:'direct',peer:{id:'peer'}}});},
+    active:()=>true,
+    openDirect:room=>opened.push(room.id),
+    showNotice:value=>notices.push(value),
+    report:error=>errors.push(error.message),
+    refresh:async()=>{},
+  });
+  const pending=action.run('friend','peer');
+  await action.run('friend','peer');
+  action.retireView();
+  delayed.resolve({room:{id:'old-dm',kind:'direct',peer:{id:'peer'}}});
+  await pending;
+  assert.deepEqual(opened,[]);
+  assert.equal(calls.length,1);
+  await action.run('friend','peer');
+  assert.deepEqual(opened,['dm']);
+  assert.deepEqual(notices,['','']);
+  assert.deepEqual(errors,[]);
+});
+
+test('contact mutations recover after a failed receipt and only refresh a confirmed contact', async () => {
+  const events=[];
+  let count=0;
+  const action=chatModel.createContactActions({
+    post:async()=>({person:{id:++count===1?'wrong':'peer',status:'friend'}}),
+    active:()=>true,openDirect:()=>assert.fail('friend approval is not navigation'),
+    showNotice:value=>events.push(value),
+    report:error=>events.push(error.message),
+    refresh:async()=>events.push('refresh'),
+  });
+  await action.run('outgoing','peer');
+  await action.run('incoming','peer');
+  await action.run('incoming','peer');
+  assert.deepEqual(events,['','服务未返回当前联系人的好友回执','','已接受好友申请。','refresh']);
+  assert.equal(count,2);
+});

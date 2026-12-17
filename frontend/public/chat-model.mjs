@@ -287,6 +287,37 @@ export function requireDirectRoomReceipt(response, humanId) {
   return room;
 }
 
+// A server action may finish after the contacts panel is dismissed, but its
+// receipt must not navigate or write notices in a later opening of the panel.
+export function createContactActions({post,active,openDirect,showNotice,report,refresh}) {
+  let generation=0, pending=false;
+  return {
+    retireView(){generation++;},
+    async run(status,humanId) {
+      const action=contactAction(status);
+      if(!action||pending||!active()) return;
+      const started=generation;
+      const current=()=>active()&&started===generation;
+      pending=true;
+      try {
+        showNotice('');
+        const response=await post(action.path,{humanId});
+        if(!current()) return;
+        if(status==='friend') {
+          openDirect(requireDirectRoomReceipt(response,humanId));
+        } else {
+          showNotice(contactReceiptNotice(response,humanId,status));
+          await refresh();
+        }
+      } catch(error) {
+        if(current()) report(error);
+      } finally {
+        pending=false;
+      }
+    },
+  };
+}
+
 const timestamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function humanTime(value) {
   const date = new Date(value);

@@ -1,4 +1,4 @@
-import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, requireDirectRoomReceipt, contactReceiptNotice, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
+import { createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions, visibleReadCursor, humanTime, stateLabel, messageFeedRows, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroup, createGroupInvites, createManagedMemberPanel, sendInitialGroupInvites } from './managed-groups.mjs';
@@ -189,10 +189,12 @@ function contactsPanel(active, openDirect) {
   const query = el('input',{type:'search',maxlength:'80',required:''});
   const submit = el('button',{type:'submit',class:'subtle'},'搜索');
   let contacts = {friends:[],incoming:[],outgoing:[]};
-  let pending = false;
   let refreshPending = false, refreshQueued = false;
   const opened = () => active() && !panel.hidden;
   const report = error => {if(opened()) info.textContent=error.message;};
+  const actions=createContactActions({
+    post,active:opened,openDirect,showNotice:text=>{info.textContent=text;},report,refresh,
+  });
   const restoreAction = (container, render) => {
     const focused = container.contains(document.activeElement) ? document.activeElement : null;
     const id = focused?.dataset.contact;
@@ -203,19 +205,10 @@ function contactsPanel(active, openDirect) {
     const action = contactAction(status);
     return el('div',{class:'contact-item'},el('span',{},person.name),
       action ? button(action.label, async event=>{
-        if(pending) return;
-        pending=true;
         const control=event.currentTarget;
         control.disabled=true;
-        info.textContent='';
-        try {
-          const response=await post(action.path,{humanId:person.id});
-          if(!opened()) return;
-          if(status==='friend') {openDirect(requireDirectRoomReceipt(response,person.id));return;}
-          info.textContent=contactReceiptNotice(response,person.id,status);
-          await refresh();
-        } catch(error) {report(error);}
-        finally {pending=false;control.disabled=false;}
+        try {await actions.run(status,person.id);}
+        finally {control.disabled=false;}
       },{class:'subtle','data-contact':person.id}) :
       status==='outgoing' ? el('span',{class:'muted'},'等待确认') : null);
   }
@@ -259,6 +252,7 @@ function contactsPanel(active, openDirect) {
     void refresh();
   },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
   function close() {
+    actions.retireView();
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
     query.value='';
