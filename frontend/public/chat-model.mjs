@@ -425,9 +425,30 @@ export function* messageFeedRows(messages) {
   for (const message of messages) {
     const presentation = messagePresentation(message);
     const day = presentation.day && presentation.day !== previousDay ? presentation.day : null;
-    previousDay = presentation.day;
+    if (presentation.day) previousDay = presentation.day;
     yield {message, presentation, day};
   }
+}
+
+/** The tombstone is authoritative even when a history receipt still has old metadata. */
+export function timelineMessage(message,{path,userId,modern,thread=false}) {
+  if(message.retractedAt) return {
+    tombstone:true,body:'',replyTo:null,mentions:[],attachment:null,retractPath:null,threadAction:false,
+  };
+  const messagePath=path+'/'+encodeURIComponent(message.id);
+  const {kind,name}=message.attachment??{};
+  const attachment=['image','file','voice'].includes(kind)
+    ? {kind,name,src:messagePath+'/attachment'}
+    : null;
+  return {
+    tombstone:false,
+    body:message.body??'',
+    replyTo:message.replyTo??null,
+    mentions:Array.isArray(message.mentions)?message.mentions:[],
+    attachment,
+    retractPath:modern&&message.authorId===userId?messagePath+'/retract':null,
+    threadAction:!thread&&!message.replyTo,
+  };
 }
 
 /** Keep the visual unread badge compact while preserving the full accessible count. */

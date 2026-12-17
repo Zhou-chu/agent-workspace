@@ -1346,3 +1346,42 @@ test('the login session requires a complete active actor and typed capabilities'
     assert.throws(()=>chatModel.readWorkspaceSession(receipt),/无法确认登录状态/);
   }
 });
+
+test('a withdrawn timeline entry renders no old content or actions',async ()=>{
+  const {timelineMessage}=await import('../public/chat-model.mjs');
+  const row=timelineMessage({
+    id:'one',authorId:'self',body:'旧正文',replyTo:'parent',mentions:['someone'],
+    attachment:{kind:'image',name:'旧图.png'},retractedAt:'2026-12-17T00:00:00Z',
+  },{userId:'self',modern:true,path:'/api/rooms/room/messages'});
+  assert.deepEqual(row,{
+    tombstone:true,body:'',replyTo:null,mentions:[],attachment:null,retractPath:null,threadAction:false,
+  });
+});
+
+test('timeline presentation only enables valid actions for the current actor and view',async ()=>{
+  const {timelineMessage}=await import('../public/chat-model.mjs');
+  const path='/api/rooms/room/messages';
+  const message={id:'msg:1',authorId:'self',body:'正文',mentions:['someone'],attachment:{kind:'file',name:'讲义.pdf'}};
+  const view={userId:'self',modern:true,path};
+  const row=timelineMessage(message,view);
+  assert.deepEqual(row,{
+    tombstone:false,body:'正文',replyTo:null,mentions:['someone'],
+    attachment:{kind:'file',name:'讲义.pdf',src:path+'/msg%3A1/attachment'},
+    retractPath:path+'/msg%3A1/retract',threadAction:true,
+  });
+  for(const kind of ['image','voice']){
+    assert.equal(timelineMessage({...message,attachment:{kind,name:'附件'}},view).attachment.kind,kind);
+  }
+  assert.equal(timelineMessage({...message,attachment:{kind:'unsupported',name:'附件'}},view).attachment,null);
+  assert.equal(timelineMessage({id:'reply',replyTo:'parent'},view).replyTo,'parent');
+  assert.equal(timelineMessage({id:'reply',replyTo:'parent'},view).threadAction,false);
+  assert.equal(timelineMessage(message,{...view,thread:true}).threadAction,false);
+  assert.equal(timelineMessage(message,{...view,modern:false}).retractPath,null);
+  assert.equal(timelineMessage(message,{...view,userId:'other'}).retractPath,null);
+});
+
+test('an undated message does not repeat the surrounding date divider',()=>{
+  const date='2026-12-17T00:00:00Z';
+  const rows=[...messageFeedRows([{createdAt:date},{createdAt:'unavailable'},{createdAt:date}])];
+  assert.equal(rows.filter(row=>row.day).length,1);
+});

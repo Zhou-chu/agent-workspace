@@ -868,3 +868,53 @@ test('late group creation does not replace the conversation the user selected', 
     try {await browser?.close();} finally {await stop();}
   }
 });
+
+test('a withdrawn entry hides stale mentions, reply and media from the history view', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    await login(page,origin,ownerKey);
+    const parent=await page.evaluate(async()=>{
+      const response=await fetch('/api/rooms/general/messages',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({clientRequestId:'tombstone-parent',body:'保留原消息',mentions:[]}),
+      });
+      if(!response.ok) throw Error('Could not create the parent message');
+      return (await response.json()).message.id;
+    });
+    const id=await page.evaluate(async replyTo=>{
+      const response=await fetch('/api/rooms/general/messages',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({clientRequestId:'tombstone-child',body:'已撤回正文',mentions:[],replyTo}),
+      });
+      if(!response.ok) throw Error('Could not create the reply');
+      const {message}=await response.json();
+      const withdrawn=await fetch('/api/rooms/general/messages/'+encodeURIComponent(message.id)+'/retract',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
+      });
+      if(!withdrawn.ok) throw Error('Could not withdraw the reply');
+      return message.id;
+    },parent);
+    await page.route('**/api/rooms/general/messages?**',async route=>{
+      const result=await route.fetch();
+      const json=await result.json();
+      for(const message of json.messages){
+        if(message.id===id) Object.assign(message,{body:'历史缓存的旧正文',mentions:['old-recipient'],
+          attachment:{kind:'image',name:'历史缓存的旧图.png'}});
+      }
+      await route.fulfill({response:result,json});
+    });
+    await page.reload();
+    const row=page.locator('.message[data-message="'+id+'"]');
+    await expect(row.getByText('消息已撤回')).toBeVisible();
+    await expect(row.getByText('回复消息')).toHaveCount(0);
+    await expect(row.getByText('@old-recipient')).toHaveCount(0);
+    await expect(row.getByText('历史缓存的旧正文')).toHaveCount(0);
+    await expect(row.getByRole('img')).toHaveCount(0);
+    await expect(row.getByRole('button')).toHaveCount(0);
+  } finally {
+    try {await browser?.close();} finally {await stop();}
+  }
+});
