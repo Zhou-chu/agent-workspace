@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { isManager, invitationStart, invitationDecision, planInvitationState } from './group-invitation-state.mjs';
 
 const idPattern=/^[a-z0-9-]{1,80}$/i;
-const isManager=role=>role==='owner'||role==='admin';
 const inviteView=r=>({id:r.id,roomId:r.room_id,roomName:r.room_name,inviterId:r.inviter_id,
   inviterName:r.inviter_name,userId:r.invitee_id,userName:r.invitee_name,status:r.status});
 const announcementView=r=>({id:r.id,authorId:r.author_id,text:r.text,createdAt:r.created_at});
@@ -99,27 +99,22 @@ export function openImGroups(db,{get,all,run,tx,reject,requireActor,now}){
         if(existing.inviter_id!==inviter) reject(409,'Invitation already pending');
         return {invite:inviteView(existing),changed:false,presented:Boolean(existing.presented)};
       }
-      const id=randomUUID(), presented=isManager(current);
-      run('INSERT INTO group_invites VALUES (?,?,?,?,?,?)',id,roomId,inviter,userId,presented?'pending_acceptance':'pending_review',Number(presented));
+      const id=randomUUID(), {status,presented}=invitationStart(current);
+      run('INSERT INTO group_invites VALUES (?,?,?,?,?,?)',id,roomId,inviter,userId,status,Number(presented));
       return {invite:inviteView(byId(roomId,id)),changed:true,presented};
     });
   }
   function decide(a,roomId,inviteId,action){
     return tx(()=>{
-      const actorId=human(a), reviewing=action==='approve'||action==='reject';
-      const steps={approve:['pending_review','pending_acceptance'],reject:['pending_review','rejected'],
-        accept:['pending_acceptance','accepted'],decline:['pending_acceptance','declined']};
-      if(typeof action!=='string'||!Object.hasOwn(steps,action)) reject(400,'Invalid invitation action');
-      if(reviewing) manager(actorId,roomId);
+      const actorId=human(a), decision=invitationDecision(action);
+      if(decision.reviewing) manager(actorId,roomId);
       const row=byId(roomId,inviteId);
-      if(!row||(!reviewing&&(row.invitee_id!==actorId||!row.presented))) reject(404,'Invitation not found');
-      const [from,to]=steps[action];
-      if(row.status===to) return {invite:inviteView(row),changed:false,presented:Boolean(row.presented)};
-      if(row.status!==from) reject(409,'Invitation no longer permits this action');
-      if(action==='accept') run('INSERT INTO managed_group_members (room_id,actor_id) VALUES (?,?)',roomId,actorId);
-      const presented=Boolean(row.presented)||action==='approve';
-      run('UPDATE group_invites SET status=?,presented=? WHERE id=?',to,Number(presented),inviteId);
-      return {invite:inviteView(byId(roomId,inviteId)),changed:true,presented};
+      if(!row||(!decision.reviewing&&(row.invitee_id!==actorId||!row.presented))) reject(404,'Invitation not found');
+      const {changed,status,presented,admit}=planInvitationState(row,decision);
+      if(!changed) return {invite:inviteView(row),changed,presented};
+      if(admit) run('INSERT INTO managed_group_members (room_id,actor_id) VALUES (?,?)',roomId,actorId);
+      run('UPDATE group_invites SET status=?,presented=? WHERE id=?',status,Number(presented),inviteId);
+      return {invite:inviteView(byId(roomId,inviteId)),changed,presented};
     });
   }
   function member(a,roomId,userId,action){
