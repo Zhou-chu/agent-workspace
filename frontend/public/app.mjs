@@ -1,3 +1,4 @@
+import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
@@ -843,23 +844,22 @@ function taskArtifacts(task, epoch) {
   const path='/api/tasks/'+encodeURIComponent(task.id)+'/artifacts';
   const list=el('div'), feedback=notice('alert');
   const live=()=>epoch===state.epoch;
-  let loading=false, loaded=false, generation=0, retry;
+  const model=createTaskArtifactModel({
+    load:async()=> (await api(path)).artifacts, send:payload=>post(path,payload), createId:requestId, isActive:live,
+  });
   async function refresh() {
-    const attempt=++generation;
-    loading=true;
     try {
-      const {artifacts}=await api(path);
-      if(!live()||attempt!==generation) return;
+      const artifacts=await model.refresh();
+      if(!live()||!artifacts) return;
       list.replaceChildren(listRows(artifacts, artifact=>el('div',{class:'row'},
         el('a',{href:path+'/'+encodeURIComponent(artifact.id),download:''},artifact.name),
         el('span',{class:'muted'},artifact.bytes+' B')), '暂无产物。'));
-      loaded=true;
     } catch(error) {
-      if(live()&&attempt===generation) list.replaceChildren(el('p',{role:'alert'},error.message),button('重试加载产物',refresh));
-    } finally { if(attempt===generation) loading=false; }
+      if(live()) list.replaceChildren(el('p',{role:'alert'},error.message),button('重试加载产物',refresh));
+    }
   }
   const details=el('details',{ontoggle:event=>{
-    if(event.currentTarget.open&&!loaded&&!loading) void refresh();
+    if(event.currentTarget.open&&model.needsLoad()) void refresh();
   }},
     el('summary',{},'任务产物'),list);
   const me=state.session.user;
@@ -873,14 +873,11 @@ function taskArtifacts(task, epoch) {
       if(submit.disabled) return;
       submit.disabled=true;
       feedback.textContent='';
-      const payload={name:name.value.trim(),kind:kind.value,text:text.value};
-      const signature=JSON.stringify(payload);
-      if(retry?.signature!==signature) retry={signature,id:requestId()};
+      const draft=()=>({name:name.value,kind:kind.value,text:text.value});
       try {
-        await post(path,{...payload,clientRequestId:retry.id});
-        if(!live()) return;
-        retry=undefined;
-        if(JSON.stringify({name:name.value.trim(),kind:kind.value,text:text.value})===signature) form.reset();
+        const receipt=await model.submit(draft(),draft);
+        if(!receipt||!live()) return;
+        if(receipt.reset) form.reset();
         await refresh();
       } catch(error) {
         if(live()) feedback.textContent=error.message;
