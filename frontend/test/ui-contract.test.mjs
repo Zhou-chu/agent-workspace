@@ -1465,3 +1465,11 @@ test('background invalidation does not reset the unrelated active conversation',
   });
   assert.deepEqual(state,{rooms:[active],roomId:'active',thread:{id:'t'},mobile:true,items:[1],cursor:'older',hasMore:true});
 });
+
+test('mention picker keeps focus on the same member after a room roster refresh', () => {
+  const a={dataset:{member:'a'}}, b={dataset:{member:'b'}}, toggle={};
+  assert.equal(chatModel.mentionFocusTarget([a,b],'b',toggle),b);
+  assert.equal(chatModel.mentionFocusTarget([a,b],'retired',toggle),a);
+  assert.equal(chatModel.mentionFocusTarget([a,b],null,toggle),a);
+  assert.equal(chatModel.mentionFocusTarget([],'retired',toggle),toggle);
+});

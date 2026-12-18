@@ -1,3 +1,9 @@
+/** Keep keyboard focus in the composer when the member choices are repainted. */
+export function mentionFocusTarget(controls, previousMember, toggle) {
+  const previous=previousMember ? controls.find(control=>control.dataset.member===previousMember) : undefined;
+  return previous ?? controls[0] ?? toggle;
+}
+
 export function createChatPayload({ body, mentions = [], replyTo, taskRef }, clientRequestId) {
   if (typeof body !== 'string' || !body.trim()) throw new Error('请输入消息');
   const value = { clientRequestId, body: body.trim(), mentions: [...new Set(mentions)] };
