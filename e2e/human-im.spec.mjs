@@ -1076,6 +1076,21 @@ test('device check retries an incomplete success receipt without queuing twice',
     await refresh.click();
     await expect(failure).toHaveCount(0);
     await expect(previous).toHaveCount(1);
+
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const details = page.getByText('连接详情',{exact:true});
+    await details.click();
+    await page.route(historyPath, route => route.abort('failed'));
+    await details.click();
+    await expect(failure).toBeVisible();
+    await expect(previous).toHaveCount(1);
+    await details.click();
+    await page.unroute(historyPath);
+    await details.click();
+    await expect(failure).toHaveCount(0);
+    await expect(previous).toBeVisible();
+    expect(errors).toEqual([]);
   } finally {
     try { await browser?.close(); } finally { await stop(); }
   }

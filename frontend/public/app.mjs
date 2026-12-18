@@ -1084,10 +1084,15 @@ async function agentsPage(target, epoch) {
       }
       const details = expandable('连接详情', panel);
       details.open = openDetails.has(host.id);
-      details.addEventListener('toggle', () => {
+      details.addEventListener('toggle', async () => {
         if (hostRowGeneration !== render) return;
-        if (details.open) { openDetails.add(host.id); showChecks(); }
-        else { openDetails.delete(host.id); history.invalidate(); }
+        if (!details.open) {
+          openDetails.delete(host.id);
+          history.invalidate();
+          return;
+        }
+        openDetails.add(host.id);
+        await showChecks();
       });
       const request = button('请求只读检查', async () => {
         if (busyHosts.has(host.id)) return;
