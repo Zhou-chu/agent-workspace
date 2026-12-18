@@ -1,6 +1,6 @@
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createHostListModel } from './host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -1012,7 +1012,7 @@ async function agentsPage(target, epoch) {
   const listError = notice('alert');
   if (inventory.error) listError.textContent = inventory.error.message;
   const openDetails = new Set();
-  const retryIds = new Map();
+  const checkRequests = createDeviceCheckRequests(requestId);
   const busyHosts = new Set();
   const checkEpoch = new Map();
   const hostName = el('input', { required: '', maxlength: '100' });
@@ -1092,16 +1092,12 @@ async function agentsPage(target, epoch) {
         if (busyHosts.has(host.id)) return;
         busyHosts.add(host.id);
         request.disabled = true;
-        const clientRequestId = nextCheckRequestId(retryIds.get(host.id), requestId);
-        retryIds.set(host.id, clientRequestId);
         info.textContent = '';
         try {
-          const check = readDeviceCheckReceipt(await post(path + '/status-checks', { clientRequestId }), host.id);
-          retryIds.delete(host.id);
+          const check = await checkRequests.submit(host.id, clientRequestId => post(path + '/status-checks', { clientRequestId }));
           info.textContent = checkStatus(check.status);
           await showChecks();
         } catch (error) {
-          if (error.status && error.status < 500) retryIds.delete(host.id);
           info.textContent = `未确认创建检查：${error.message}`;
         } finally { busyHosts.delete(host.id); request.disabled = false; }
       });

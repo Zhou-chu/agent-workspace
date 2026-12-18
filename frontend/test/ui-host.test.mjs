@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createHostListModel } from '../public/host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createDeviceCheckRequests, createHostListModel } from '../public/host-model.mjs';
 
 test('device status never conflates registration with verified contact', () => {
   assert.equal(hostStatus('never_seen'), '尚未连接');
@@ -90,4 +90,36 @@ test('only a valid receipt for this device confirms a status request', () => {
     {check:{...check,action:'other'}}, {check:{...check,status:'unknown'}}]) {
     assert.throws(() => readDeviceCheckReceipt(reply, 'desk'), /未收到有效的检查回执/);
   }
+});
+
+test('a device check retries uncertain writes and releases only its confirmed request', async () => {
+  let sequence = 0;
+  const requests = createDeviceCheckRequests(() => String(++sequence));
+  const sent = [];
+  const submit = (hostId, result) => requests.submit(hostId, async id => {
+    sent.push([hostId,id]);
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  const receipt = hostId => ({check:{id:'check-'+hostId,hostId,action:'report_status',status:'pending'}});
+  await assert.rejects(submit('one',new Error('network disconnected')), /network disconnected/);
+  await assert.rejects(submit('one',receipt('other')), /有效的检查回执/);
+  await assert.rejects(submit('one',Object.assign(new Error('gateway'),{status:502})), /gateway/);
+  assert.deepEqual(await submit('other',receipt('other')),receipt('other').check);
+  assert.deepEqual(await submit('one',receipt('one')),receipt('one').check);
+  await submit('one',receipt('one'));
+  assert.deepEqual(sent,[['one','1'],['one','1'],['one','1'],['other','2'],['one','1'],['one','3']]);
+});
+
+test('a definitive device check rejection permits a fresh request', async () => {
+  let sequence = 0;
+  const requests = createDeviceCheckRequests(() => String(++sequence));
+  await assert.rejects(requests.submit('device',async id => {
+    assert.equal(id,'1');
+    throw Object.assign(new Error('device offline'),{status:409});
+  }), /device offline/);
+  await requests.submit('device',async id => {
+    assert.equal(id,'2');
+    return {check:{id:'check',hostId:'device',action:'report_status',status:'pending'}};
+  });
 });

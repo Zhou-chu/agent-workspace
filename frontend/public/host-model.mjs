@@ -20,6 +20,24 @@ export function readDeviceCheckReceipt(response, hostId) {
   return check;
 }
 
+export function createDeviceCheckRequests(createId) {
+  const awaitingReceipt = new Map();
+  return {
+    async submit(hostId, post) {
+      const requestId = nextCheckRequestId(awaitingReceipt.get(hostId), createId);
+      awaitingReceipt.set(hostId, requestId);
+      try {
+        const check = readDeviceCheckReceipt(await post(requestId), hostId);
+        awaitingReceipt.delete(hostId);
+        return check;
+      } catch (error) {
+        if (error.status && error.status < 500) awaitingReceipt.delete(hostId);
+        throw error;
+      }
+    },
+  };
+}
+
 export function createHostListModel(initial) {
   let hosts = initial;
   let revision = 0;
