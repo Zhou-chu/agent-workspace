@@ -11,13 +11,35 @@ export const checkStatus = value => checkLabels.get(value) ?? '未知';
 export const mayRequestCheck = value => value === 'online';
 export const nextCheckRequestId = (unacknowledged, create) => unacknowledged ?? create();
 
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+const matchesDeviceCheck = (check, hostId) => check && check.hostId === hostId &&
+  check.action === 'report_status' && nonempty(check.id) && checkLabels.has(check.status);
+
 export function readDeviceCheckReceipt(response, hostId) {
   const check = response?.check;
-  if (!check || check.hostId !== hostId || check.action !== 'report_status' ||
-      typeof check.id !== 'string' || !check.id.trim() || !checkLabels.has(check.status)) {
+  if (!matchesDeviceCheck(check, hostId)) {
     throw new Error('未收到有效的检查回执。');
   }
   return check;
+}
+
+export function readDeviceCheckHistory(response, hostId) {
+  const checks = response?.checks;
+  if (!Array.isArray(checks) || checks.length > 100) throw new Error('检查记录格式无效。');
+  const seen = new Set();
+  for (const row of checks) {
+    if (!matchesDeviceCheck(row, hostId) || seen.has(row.id) ||
+        !nonempty(row.createdAt) || !Number.isFinite(Date.parse(row.createdAt))) {
+      throw new Error('检查记录格式无效。');
+    }
+    if (row.status === 'completed'
+      ? !nonempty(row.result?.platform) || !nonempty(row.result?.connectorVersion)
+      : row.result !== null) {
+      throw new Error('检查记录格式无效。');
+    }
+    seen.add(row.id);
+  }
+  return checks;
 }
 
 export function createDeviceCheckRequests(createId) {

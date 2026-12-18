@@ -1065,6 +1065,17 @@ test('device check retries an incomplete success receipt without queuing twice',
     const second = await page.request.get(historyPath);
     expect(second.status()).toBe(200);
     expect((await second.json()).checks.map(check=>check.id)).toEqual([queued.id]);
+    const previous = page.locator('.badge').getByText('等待设备领取',{exact:true});
+    const refresh = page.getByRole('button',{name:'刷新回执',exact:true});
+    const failure = page.getByText(/^无法读取状态检查：/);
+    await page.route(historyPath, route => route.fulfill({status:200,json:{checks:[{}]}}));
+    await refresh.click();
+    await expect(failure).toBeVisible();
+    await expect(previous).toHaveCount(1);
+    await page.unroute(historyPath);
+    await refresh.click();
+    await expect(failure).toHaveCount(0);
+    await expect(previous).toHaveCount(1);
   } finally {
     try { await browser?.close(); } finally { await stop(); }
   }

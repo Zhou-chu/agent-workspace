@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createDeviceCheckRequests, createHostListModel } from '../public/host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, readDeviceCheckHistory, createDeviceCheckRequests, createHostListModel } from '../public/host-model.mjs';
 
 test('device status never conflates registration with verified contact', () => {
   assert.equal(hostStatus('never_seen'), '尚未连接');
@@ -122,4 +122,17 @@ test('a definitive device check rejection permits a fresh request', async () => 
     assert.equal(id,'2');
     return {check:{id:'check',hostId:'device',action:'report_status',status:'pending'}};
   });
+});
+
+test('device history accepts a verified empty list or complete receipts for this device', () => {
+  const row = {id:'check',hostId:'device',action:'report_status',status:'pending',
+    createdAt:'2026-01-01T00:00:00.000Z',result:null};
+  const completed = {...row,id:'result',status:'completed',result:{platform:'linux',connectorVersion:'1.0.0'}};
+  assert.deepEqual(readDeviceCheckHistory({checks:[]},'device'),[]);
+  assert.deepEqual(readDeviceCheckHistory({checks:[row,completed]},'device'),[row,completed]);
+  for (const response of [
+    {}, {checks:[{}]}, {checks:[row,row]}, {checks:[{...row,hostId:'other'}]},
+    {checks:[{...row,createdAt:'invalid'}]}, {checks:[{...row,result:completed.result}]},
+    {checks:[{...completed,result:null}]}, {checks:new Array(101).fill(row)},
+  ]) assert.throws(() => readDeviceCheckHistory(response,'device'), /检查记录格式无效/);
 });

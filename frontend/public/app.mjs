@@ -1,6 +1,6 @@
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
-import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, readDeviceCheckHistory, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -1063,6 +1063,7 @@ async function agentsPage(target, epoch) {
       const path = '/api/hosts/' + encodeURIComponent(host.id);
       const panel = el('div', { class: 'stack' });
       const checkRows = el('div');
+      const historyError = notice('status');
       const info = notice('status');
       const controls = el('div', { class: 'row' });
       async function showChecks() {
@@ -1070,16 +1071,18 @@ async function agentsPage(target, epoch) {
         checkEpoch.set(host.id, call);
         const current = () => hostRowGeneration === render && checkEpoch.get(host.id) === call && state.epoch === epoch;
         try {
-          const { checks } = await api(path + '/status-checks');
+          const response = await api(path + '/status-checks');
           if (!current()) return;
+          const checks = readDeviceCheckHistory(response, host.id);
           checkRows.replaceChildren(listRows(checks, check => {
             const result = check.status === 'completed' && check.result;
             return el('div', { class: 'stack' },
               el('div', { class: 'row' }, el('span', { class: 'badge' }, checkStatus(check.status)), el('time', {}, humanTime(check.createdAt))),
               result ? el('p', { class: 'muted' }, `系统：${result.platform} · Connector：${result.connectorVersion}`) : null);
           }, '暂无状态检查。'));
+          historyError.textContent = '';
         } catch (error) {
-          if (current()) info.textContent = `无法读取状态检查：${error.message}`;
+          if (current()) historyError.textContent = `无法读取状态检查：${error.message}`;
         }
       }
       const details = expandable('连接详情', panel);
@@ -1122,7 +1125,7 @@ async function agentsPage(target, epoch) {
         controls.append(revoke);
         panel.append(controls, confirmBox);
       } else panel.append(controls);
-      panel.append(info, checkRows);
+      panel.append(info, historyError, checkRows);
       if (details.open) showChecks();
       return el('div', { class: 'stack' },
         el('div', { class: 'row' }, el('h2', {}, host.name ?? host.id), el('span', { class: 'badge' }, hostStatus(host.status))),
