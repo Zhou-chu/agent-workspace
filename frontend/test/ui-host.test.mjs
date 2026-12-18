@@ -71,3 +71,14 @@ test('leaving the device page discards a refresh even if it resolves successfull
   assert.equal(await pending, false);
   assert.deepEqual(model.list(), []);
 });
+
+test('an incomplete device response leaves the current list intact and refresh can retry', async () => {
+  const original = [host('existing')];
+  const model = createHostListModel(original);
+  for (const bad of [undefined, {}, [null], [{id:''}], [{id:'a'},{id:'a'}]]) {
+    await assert.rejects(model.refresh(async () => bad), /无法读取设备列表/);
+    assert.deepEqual(model.list(), original);
+  }
+  assert.equal(await model.refresh(async () => []), true);
+  assert.deepEqual(model.list(), []);
+});

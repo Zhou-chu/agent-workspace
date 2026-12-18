@@ -35,6 +35,12 @@ export function createHostListModel(initial) {
         throw error;
       }
       if (!current()) return false;
+      const ids = new Set();
+      if (!Array.isArray(next) || next.some(item => {
+        if (!item || typeof item.id !== 'string' || !item.id.trim() || ids.has(item.id)) return true;
+        ids.add(item.id);
+        return false;
+      })) throw new Error('无法读取设备列表。');
       hosts = next;
       return true;
     },
