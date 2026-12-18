@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, createHostListModel } from '../public/host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createHostListModel } from '../public/host-model.mjs';
 
 test('device status never conflates registration with verified contact', () => {
   assert.equal(hostStatus('never_seen'), '尚未连接');
@@ -81,4 +81,13 @@ test('an incomplete device response leaves the current list intact and refresh c
   }
   assert.equal(await model.refresh(async () => []), true);
   assert.deepEqual(model.list(), []);
+});
+
+test('only a valid receipt for this device confirms a status request', () => {
+  const check = {id:'check-1',hostId:'desk',action:'report_status',status:'pending'};
+  assert.equal(readDeviceCheckReceipt({check}, 'desk'), check);
+  for (const reply of [{}, {check:{}}, {check:{...check,id:''}}, {check:{...check,hostId:'old'}},
+    {check:{...check,action:'other'}}, {check:{...check,status:'unknown'}}]) {
+    assert.throws(() => readDeviceCheckReceipt(reply, 'desk'), /未收到有效的检查回执/);
+  }
 });

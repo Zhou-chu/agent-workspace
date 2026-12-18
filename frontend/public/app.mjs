@@ -1,6 +1,6 @@
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, createHostListModel } from './host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -1096,7 +1096,7 @@ async function agentsPage(target, epoch) {
         retryIds.set(host.id, clientRequestId);
         info.textContent = '';
         try {
-          const { check } = await post(path + '/status-checks', { clientRequestId });
+          const check = readDeviceCheckReceipt(await post(path + '/status-checks', { clientRequestId }), host.id);
           retryIds.delete(host.id);
           info.textContent = checkStatus(check.status);
           await showChecks();

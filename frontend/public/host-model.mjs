@@ -11,6 +11,15 @@ export const checkStatus = value => checkLabels.get(value) ?? '未知';
 export const mayRequestCheck = value => value === 'online';
 export const nextCheckRequestId = (unacknowledged, create) => unacknowledged ?? create();
 
+export function readDeviceCheckReceipt(response, hostId) {
+  const check = response?.check;
+  if (!check || check.hostId !== hostId || check.action !== 'report_status' ||
+      typeof check.id !== 'string' || !check.id.trim() || !checkLabels.has(check.status)) {
+    throw new Error('未收到有效的检查回执。');
+  }
+  return check;
+}
+
 export function createHostListModel(initial) {
   let hosts = initial;
   let revision = 0;
