@@ -395,9 +395,11 @@ test('humans confirm friendship, exchange private messages and catch up across u
   }
 });
 
-for (const offlineRemoval of [false,true]) test(
-  'three humans review invitations, transfer authority and remove access '+(offlineRemoval?'after mobile reconnect':'live'),
+for (const removalView of ['live','after mobile reconnect','while settings is open']) test(
+  'three humans review invitations, transfer authority and remove access '+removalView,
   async () => {
+  const offlineRemoval=removalView==='after mobile reconnect';
+  const settingsRemoval=removalView==='while settings is open';
   async function phase(label, body) {
     console.info('group IM: '+label);
     return await test.step(label,body);
@@ -556,8 +558,21 @@ for (const offlineRemoval of [false,true]) test(
         reconnectCarol=false;
         await carolSocket.close();
       }
+      if(settingsRemoval) {
+        const storedRoom=await button(carol,roomName).getAttribute('data-room');
+        expect(storedRoom).toBeTruthy();
+        await expect.poll(()=>carol.evaluate(()=>localStorage.getItem('workspace.room'))).toBe(storedRoom);
+        await button(carol,'设置').click();
+        await expect(carol.getByRole('heading',{name:'设置',exact:true})).toBeVisible();
+      }
       await person(bob,'Carol').getByRole('button',{name:'移出群聊',exact:true}).click();
       await button(bob,'确认移出').click();
+      if(settingsRemoval) {
+        await expect.poll(()=>carol.evaluate(()=>localStorage.getItem('workspace.room'))).toBe('');
+        await expect(carol.getByRole('heading',{name:'设置',exact:true})).toBeVisible();
+        await button(carol,'群聊').click();
+        await expect(carol.locator('.chat')).toHaveAttribute('data-mobile','rooms');
+      }
       if(offlineRemoval) {
         await expect(person(bob,'Carol')).toHaveCount(0);
         await expect(carol.locator('.room-rows button').filter({hasText:roomName})).toHaveCount(1);
