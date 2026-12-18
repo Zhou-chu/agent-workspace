@@ -88,6 +88,20 @@ export function planDecisionResolution(row,response) {
   return true;
 }
 
+// Storage projections have no database or request context.
+const publicAttachment = r => ({id:r.id,name:r.name,mime:r.mime,kind:r.kind,size:r.size});
+
+export const projectWorkspaceMessage = r => ({id:r.id, roomId:r.room_id, authorId:r.author_id, authorName:r.author_name, authorKind:r.author_kind, body:r.body,
+    mentions:JSON.parse(r.mentions), replyTo:r.reply_to, taskRef:r.task_ref, createdAt:r.created_at,
+    ...(r.retracted_at ? {retractedAt:r.retracted_at} : r.attachment_id ? {
+      attachment:publicAttachment({id:r.attachment_id,name:r.attachment_name,mime:r.attachment_mime,kind:r.attachment_kind,size:r.attachment_size}),
+    } : {})});
+
+export const projectWorkspaceTask = (r, dependencyIds) => ({id:r.id,roomId:r.room_id,title:r.title,description:r.description,assigneeId:r.assignee_id,status:r.status,createdAt:r.created_at,version:r.version,dependencyIds});
+
+export const projectWorkspaceDecision = r => ({id:r.id,roomId:r.room_id,authorId:r.author_id,ownerId:r.owner_id,taskRef:r.task_ref,
+    messageRef:r.message_ref,question:r.question,options:JSON.parse(r.options),status:r.status,response:r.response,createdAt:r.created_at});
+
 export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -155,21 +169,13 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   };
   const canReadRoom = (a,r) => Boolean(a?.id && getActor(a.id)?.enabled && contacts.visible(a.id,r) &&
     get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',r,a.id));
-  const publicAttachment = r => ({id:r.id,name:r.name,mime:r.mime,kind:r.kind,size:r.size});
   const attachmentFor = messageId => get('SELECT id,name,mime,kind,size,sha256 FROM message_attachments WHERE message_id=?',messageId);
-  const msg = r => ({id:r.id, roomId:r.room_id, authorId:r.author_id, authorName:r.author_name, authorKind:r.author_kind, body:r.body,
-    mentions:JSON.parse(r.mentions), replyTo:r.reply_to, taskRef:r.task_ref, createdAt:r.created_at,
-    ...(r.retracted_at ? {retractedAt:r.retracted_at} : r.attachment_id ? {
-      attachment:publicAttachment({id:r.attachment_id,name:r.attachment_name,mime:r.attachment_mime,kind:r.attachment_kind,size:r.attachment_size}),
-    } : {})});
   const msgSelect = `SELECT m.*,a.name author_name,a.kind author_kind,ma.id attachment_id,ma.name attachment_name,
     ma.mime attachment_mime,ma.kind attachment_kind,ma.size attachment_size
     FROM messages m JOIN actors a ON a.id=m.author_id LEFT JOIN message_attachments ma ON ma.message_id=m.id`;
   const getMessage = msgId => get(msgSelect + ' WHERE m.id=?', msgId);
-  const task = r => ({id:r.id,roomId:r.room_id,title:r.title,description:r.description,assigneeId:r.assignee_id,status:r.status,createdAt:r.created_at,version:r.version,dependencyIds:all('SELECT dependency_id FROM task_dependencies WHERE task_id=? ORDER BY dependency_id',r.id).map(x=>x.dependency_id)});
+  const task = r => projectWorkspaceTask(r, all('SELECT dependency_id FROM task_dependencies WHERE task_id=? ORDER BY dependency_id',r.id).map(x=>x.dependency_id));
   const decisionSelect = 'SELECT d.*,r.message_ref,COALESCE(a.owner_id,a.id) owner_id FROM decisions d JOIN actors a ON a.id=d.author_id LEFT JOIN decision_requests r ON r.decision_id=d.id';
-  const decision = r => ({id:r.id,roomId:r.room_id,authorId:r.author_id,ownerId:r.owner_id,taskRef:r.task_ref,
-    messageRef:r.message_ref,question:r.question,options:JSON.parse(r.options),status:r.status,response:r.response,createdAt:r.created_at});
   const getDecision = decisionId => get(decisionSelect + ' WHERE d.id=?',decisionId);
 
   const authenticateHumanSession = token => typeof token === 'string' && SESSION_TOKEN.test(token)
@@ -315,11 +321,11 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const row=getMessage(messageId);
         if (!row || row.room_id!==roomId) reject(404,'Message not found');
         if (row.author_id!==a.id) reject(403,'Only the author can retract this message');
-        if (row.retracted_at) return msg(row);
+        if (row.retracted_at) return projectWorkspaceMessage(row);
         run("UPDATE messages SET body='',mentions='[]',retracted_at=? WHERE id=?",now(),messageId);
         run('DELETE FROM message_attachments WHERE message_id=?',messageId);
         run("UPDATE reminders SET state='cancelled' WHERE message_id=? AND state IN ('pending','notification')",messageId);
-        return msg(getMessage(messageId));
+        return projectWorkspaceMessage(getMessage(messageId));
       });
     },
     listMessages(a,roomId,input) {
@@ -339,7 +345,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       const page = rows.slice(0,limit);
       const nextCursor = String(page.at(-1)?.seq ?? cursor);
       if (consumer && page.length) run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,a.id,consumer,roomId,thread??'',Number(nextCursor));
-      return {messages:page.map(msg),nextCursor,hasMore:rows.length>limit};
+      return {messages:page.map(projectWorkspaceMessage),nextCursor,hasMore:rows.length>limit};
     },
     send(a,roomId,input,trustedAttachment=null) {
       const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
@@ -350,7 +356,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const previous = get(msgSelect + ' WHERE author_id=? AND request_id=?',a.id,clientRequestId);
         if (previous) {
           if (previous.request_hash!==fingerprint) reject(409,'Request identifier already used for different input');
-          return msg(previous);
+          return projectWorkspaceMessage(previous);
         }
         for (const targetId of mentions) {
           const target = getActor(targetId);
@@ -374,13 +380,13 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
           run('INSERT INTO reminders VALUES (?,?,?,?,?)',reminderId,msgId,target,state,stamp);
           if (state==='pending' && recipient.ownerId===me.id) bindings.freeze(reminderId,me.id,roomId,target,taskRef);
         }
-        return msg(getMessage(msgId));
+        return projectWorkspaceMessage(getMessage(msgId));
       });
     },
     listReminders(a) {
       requireActor(a);
       return all('SELECT r.* FROM reminders r JOIN messages m ON m.id=r.message_id JOIN members mem ON mem.room_id=m.room_id AND mem.actor_id=r.target_id WHERE r.target_id=? ORDER BY r.created_at,r.rowid LIMIT 100',a.id).map(r=>({
-        id:r.id, message:msg(getMessage(r.message_id)), status:r.state, createdAt:r.created_at,
+        id:r.id, message:projectWorkspaceMessage(getMessage(r.message_id)), status:r.state, createdAt:r.created_at,
       }));
     },
     listTasks(a) {
@@ -422,7 +428,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     listDecisions(a) {
       const me = requireActor(a);
-      return all(decisionSelect + ' JOIN members m ON m.room_id=d.room_id WHERE m.actor_id=? AND (a.owner_id=? OR d.author_id=?) ORDER BY d.created_at DESC,d.rowid DESC LIMIT 100',me.id,me.id,me.id).map(decision);
+      return all(decisionSelect + ' JOIN members m ON m.room_id=d.room_id WHERE m.actor_id=? AND (a.owner_id=? OR d.author_id=?) ORDER BY d.created_at DESC,d.rowid DESC LIMIT 100',me.id,me.id,me.id).map(projectWorkspaceDecision);
     },
     createDecision(a,input) {
       const {roomId,question,taskRef,requestId,messageRef,options,requestHash} = normalizeDecisionRequest(input);
@@ -436,13 +442,13 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
           const previous = get('SELECT decision_id,request_hash FROM decision_requests WHERE author_id=? AND request_id=?',me.id,requestId);
           if (previous) {
             if (previous.request_hash!==requestHash) reject(409,'Decision request ID is already used with different content');
-            return decision(getDecision(previous.decision_id));
+            return projectWorkspaceDecision(getDecision(previous.decision_id));
           }
         }
         const decisionId = id();
         run('INSERT INTO decisions VALUES (?,?,?,?,?,?,?,?,?)',decisionId,roomId,me.id,taskRef,question,JSON.stringify(options),'pending',null,now());
         if (requestId!==null || messageRef!==null) run('INSERT INTO decision_requests VALUES (?,?,?,?,?)',decisionId,me.id,requestId,requestHash,messageRef);
-        return decision(getDecision(decisionId));
+        return projectWorkspaceDecision(getDecision(decisionId));
       });
     },
     resolveDecision(a,decisionId,input) {
@@ -452,9 +458,9 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         const row = getDecision(decisionId);
         if (!row || row.owner_id!==a.id) reject(404,'Decision not found');
         requireMembership(a,row.room_id);
-        if (!planDecisionResolution(row,response)) return decision(row);
+        if (!planDecisionResolution(row,response)) return projectWorkspaceDecision(row);
         run("UPDATE decisions SET response=?,status='resolved' WHERE id=?",response,decisionId);
-        return decision(getDecision(decisionId));
+        return projectWorkspaceDecision(getDecision(decisionId));
       });
     },
   };

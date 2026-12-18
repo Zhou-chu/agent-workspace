@@ -37,3 +37,29 @@ test('message pages use remembered positions only in the absence of an explicit 
   for(const input of [{after:'1.5'},{after:-1},{after:'9007199254740992'},{limit:0},{limit:101},{limit:2.5}])
     assert.throws(()=>page(input),{status:400,message:'Invalid pagination'});
 });
+
+const messageRow = {
+  id:'m1', room_id:'r1', author_id:'u1', author_name:'Alice', author_kind:'human',
+  body:'notes', mentions:'["u2"]', reply_to:'m0', task_ref:null,
+  created_at:'2026-12-18T10:00:00Z', attachment_id:'a1',
+  attachment_name:'Notes.txt', attachment_mime:'text/plain', attachment_kind:'file',
+  attachment_size:32, sha256:'a'.repeat(64), request_hash:'internal',
+};
+
+test('message projection preserves conversational fields and only public attachment metadata',()=>{
+  assert.deepEqual(workspace.projectWorkspaceMessage(messageRow),{
+    id:'m1',roomId:'r1',authorId:'u1',authorName:'Alice',authorKind:'human',
+    body:'notes',mentions:['u2'],replyTo:'m0',taskRef:null,createdAt:'2026-12-18T10:00:00Z',
+    attachment:{id:'a1',name:'Notes.txt',mime:'text/plain',kind:'file',size:32},
+  });
+  assert.equal(Object.hasOwn(workspace.projectWorkspaceMessage({...messageRow,attachment_id:null}),'attachment'),false);
+});
+
+test('retracted rows never project an old attachment and retain the timestamp',()=>{
+  const retractedAt='2026-12-18T10:05:00Z';
+  const projection=workspace.projectWorkspaceMessage({
+    ...messageRow,body:'',mentions:'[]',reply_to:null,retracted_at:retractedAt,
+  });
+  assert.deepEqual([projection.body,projection.mentions,projection.replyTo,projection.retractedAt],['',[],null,retractedAt]);
+  assert.equal(Object.hasOwn(projection,'attachment'),false);
+});

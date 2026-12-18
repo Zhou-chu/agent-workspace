@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { digest, normalizeDecisionRequest, planDecisionResolution } from '../server/workspace.mjs';
+import { digest, normalizeDecisionRequest, planDecisionResolution, projectWorkspaceDecision } from '../server/workspace.mjs';
 
 const proposal = {
   roomId: 'general', taskRef: 'task-1', messageRef: 'message-2',
@@ -43,4 +43,15 @@ test('decisions accept only an offered answer and repeat the original receipt wi
   const resolved = {...pending,status:'resolved',response:'First'};
   assert.equal(planDecisionResolution(resolved,'First'),false);
   assert.throws(()=>planDecisionResolution(resolved,'Second'),{status:409,message:'Decision is already resolved'});
+});
+
+test('decision projection preserves proposal links and choice order, not storage metadata',()=>{
+  const row={id:'d1',room_id:'r1',author_id:'a1',owner_id:'o1',task_ref:'t1',message_ref:'m1',
+    question:'Which draft?',options:'["second","first"]',status:'resolved',response:'first',
+    created_at:'2026-12-18T10:00:00Z',request_hash:'internal'};
+  assert.deepEqual(projectWorkspaceDecision(row),{
+    id:'d1',roomId:'r1',authorId:'a1',ownerId:'o1',taskRef:'t1',messageRef:'m1',
+    question:'Which draft?',options:['second','first'],status:'resolved',response:'first',
+    createdAt:'2026-12-18T10:00:00Z',
+  });
 });

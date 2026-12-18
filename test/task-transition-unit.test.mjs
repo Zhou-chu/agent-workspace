@@ -45,3 +45,13 @@ test('workspace task transitions check actor and expected version before calcula
   assert.equal(reads,2);
   assert.equal(check(assigned,task,'in_progress'),true);
 });
+
+test('task projection keeps the version and dependency identifiers in storage order',()=>{
+  const row={id:'t1',room_id:'r1',title:'Review',description:'Look at draft',assignee_id:null,
+    status:'review_requested',created_at:'2026-12-18T10:00:00Z',version:4};
+  const dependencies=['t2','t3'];
+  assert.deepEqual(workspace.projectWorkspaceTask(row,dependencies),{
+    id:'t1',roomId:'r1',title:'Review',description:'Look at draft',assigneeId:null,
+    status:'review_requested',createdAt:'2026-12-18T10:00:00Z',version:4,dependencyIds:dependencies,
+  });
+});
