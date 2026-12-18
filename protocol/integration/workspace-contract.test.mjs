@@ -223,7 +223,7 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
   assert.deepEqual(after.hosts,[revoked.host,first]);
 });
 
-test('actual status history distinguishes a completed report from a pending one',{timeout:7000},async t=>{
+test('actual status report can be requested, claimed, acknowledged and read',{timeout:7000},async t=>{
   let time=Date.parse('2026-12-13T00:00:00.000Z');
   const store=openWorkspace(':memory:','Owner',{clock:()=>time});
   const ownerKey=randomBytes(32).toString('hex');
@@ -235,7 +235,6 @@ test('actual status history distinguishes a completed report from a pending one'
   assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0];
   const {host,token}=store.hosts.register(store.owner,{name:'Synthetic test host'});
-  const principal=store.hosts.authenticate(token);
   const path='/api/hosts/'+host.id+'/status-checks';
   const read=(p=path,headers={Cookie:cookie})=>fetch(origin+p,{headers});
   const decode=async(response,code,schema)=>{
@@ -252,13 +251,33 @@ test('actual status history distinguishes a completed report from a pending one'
   const queue=(clientRequestId)=>fetch(origin+path,{method:'POST',
     headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({clientRequestId})});
   await decode(await queue('before-heartbeat'),409,'Error');
-  store.hosts.heartbeat(principal,{});
+  const devicePost=(route,body)=>fetch(origin+'/api/host/'+route,{method:'POST',
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal((await devicePost('heartbeat',{})).status,200);
+  const poll=async requestId=>{
+    const res=await devicePost('status-checks/claim',{requestId});
+    assert.equal(res.status,200);
+    const json=await res.json();
+    assert.deepEqual(Object.keys(json),['check']);
+    return json.check;
+  };
+  assert.equal(await poll('empty'),null);
   const {check:first}=await decode(await queue('first'),201,'HostCheckReceipt');
   assert.equal(first.status,'pending');
   assert.deepEqual(await decode(await queue('first'),201,'HostCheckReceipt'),{check:first});
-  const claim=store.hosts.claim(principal,{requestId:'claim'});
+  const claim=await poll('claim');
+  assert.equal(claim.id,first.id);
+  assert.equal(claim.action,'report_status');
+  assert.equal(claim.status,'claimed');
+  assert.equal(claim.result,null);
+  assert.equal(typeof claim.receiptId,'string');
+  assert.deepEqual(await poll('claim'),claim);
+  assert.equal(await poll('other-poll'),null);
   const result={platform:'linux',connectorVersion:'1.2.3'};
-  store.hosts.ack(principal,first.id,{receiptId:claim.receiptId,result});
+  const ack=()=>devicePost('status-checks/'+first.id+'/ack',{receiptId:claim.receiptId,result});
+  const completed=await decode(await ack(),200,'HostCheckReceipt');
+  assert.deepEqual(completed,{check:{...first,status:'completed',result}});
+  assert.deepEqual(await decode(await ack(),200,'HostCheckReceipt'),completed);
   time+=1000;
   assert.deepEqual((await decode(await queue('first'),201,'HostCheckReceipt')).check.result,result);
   const {check:second}=await decode(await queue('second'),201,'HostCheckReceipt');
