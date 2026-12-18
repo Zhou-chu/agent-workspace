@@ -22,3 +22,18 @@ export function createPageNavigator({ state, pages, frame, onExpired, onFailure 
     }
   };
 }
+
+export function createSessionBootstrap({ state, loadSession, openChat, startRealtime, showLogin }) {
+  return async function bootstrap() {
+    const generation = state.epoch;
+    try {
+      const session = await loadSession();
+      if (generation !== state.epoch) return;
+      state.session = session;
+      await openChat();
+      if (state.session === session) startRealtime();
+    } catch (error) {
+      if (generation === state.epoch) showLogin(error.status === 401 ? '' : error.message);
+    }
+  };
+}

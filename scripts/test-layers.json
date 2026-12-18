@@ -12,6 +12,7 @@
   "frontend/test/task-artifact-model.test.mjs": "unit",
   "frontend/test/ui-contract.test.mjs": "unit",
   "frontend/test/ui-host.test.mjs": "unit",
+  "frontend/test/workspace-navigation.test.mjs": "unit",
   "protocol/integration/attachments-contract.test.mjs": "integration",
   "protocol/integration/consumer-provider.test.mjs": "integration",
   "protocol/integration/human-directory.test.mjs": "integration",

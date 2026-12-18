@@ -1,4 +1,4 @@
-import { createPageNavigator, resetPageBindings } from './workspace-navigation.mjs';
+import { createPageNavigator, createSessionBootstrap, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
@@ -111,19 +111,6 @@ function mountLogin(text = '') {
   root.replaceChildren(el('section', { class: 'login', 'aria-label': '登录' }, form));
   if (text) input.focus();
 }
-async function bootstrap() {
-  const generation=state.epoch;
-  try {
-    const receipt=await api('/api/session');
-    if(generation!==state.epoch) return;
-    const session=readWorkspaceSession(receipt);
-    state.session=session;
-    await changePage('chat');
-    if(state.session===session) startRealtime();
-  } catch (error) {
-    if(generation===state.epoch) mountLogin(error.status === 401 ? '' : error.message);
-  }
-}
 let panel;
 let shell;
 const navControls = new Map();
@@ -159,6 +146,13 @@ const changePage = createPageNavigator({
   onFailure: (target, error, retry) => {
     target.replaceChildren(el('div', { class: 'page' }, el('p', { role: 'alert' }, error.message), button('重试', retry)));
   },
+});
+const bootstrap = createSessionBootstrap({
+  state,
+  loadSession: async () => readWorkspaceSession(await api('/api/session')),
+  openChat: () => changePage('chat'),
+  startRealtime,
+  showLogin: mountLogin,
 });
 function pageFrame(container, title, ...actions) {
   const body = el('div', { class: 'page' }, el('header', { class: 'page-head' },

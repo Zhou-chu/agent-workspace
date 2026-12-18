@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPageNavigator, resetPageBindings } from '../public/workspace-navigation.mjs';
+import { createPageNavigator, createSessionBootstrap, resetPageBindings } from '../public/workspace-navigation.mjs';
 
 test('leaving a page stops recording and clears only its bindings', () => {
   const calls = [];
@@ -64,4 +64,54 @@ test('only a current unauthorized response returns to login', async () => {
   const {navigate, calls} = harness({ chat: async () => { throw Object.assign(new Error('expired'), { status: 401 }); } });
   await navigate('chat');
   assert.deepEqual(calls, ['expired']);
+});
+
+test('bootstrap starts live updates only after the new session mounts', async () => {
+  const session = { user: { id: 'owner' } };
+  const state = { epoch: 1, session: null }, calls = [];
+  const bootstrap = createSessionBootstrap({
+    state, loadSession: async () => session,
+    openChat: async () => { assert.equal(state.session, session); calls.push('chat'); ++state.epoch; },
+    startRealtime: () => calls.push('live'),
+    showLogin: () => assert.fail('unexpected sign-in'),
+  });
+  await bootstrap();
+  assert.deepEqual(calls, ['chat', 'live']);
+});
+
+test('bootstrap discards a stale receipt and does not start live updates after logout', async () => {
+  let resolve;
+  const state = { epoch: 1, session: null }, calls = [];
+  const bootstrap = createSessionBootstrap({
+    state, loadSession: () => new Promise(yes => { resolve = yes; }),
+    openChat: async () => { calls.push('chat'); state.session = null; ++state.epoch; },
+    startRealtime: () => calls.push('live'),
+    showLogin: () => assert.fail('unexpected sign-in'),
+  });
+  const stale = bootstrap();
+  ++state.epoch;
+  resolve({});
+  await stale;
+  assert.deepEqual(calls, []);
+  const current = bootstrap();
+  resolve({});
+  await current;
+  assert.deepEqual(calls, ['chat']);
+});
+
+test('bootstrap presents current service errors but ignores stale errors', async () => {
+  const state = { epoch: 3, session: null }, notices = [];
+  let reject;
+  const bootstrap = createSessionBootstrap({
+    state, loadSession: () => new Promise((_, no) => { reject = no; }),
+    openChat: () => assert.fail('unexpected chat'), startRealtime: () => assert.fail('unexpected live updates'),
+    showLogin: text => notices.push(text),
+  });
+  for (const [error, stale] of [[new Error('old'), true], [new Error('offline'), false], [Object.assign(new Error('unauthorized'), {status:401}), false]]) {
+    const pending = bootstrap();
+    if (stale) ++state.epoch;
+    reject(error);
+    await pending;
+  }
+  assert.deepEqual(notices, ['offline', '']);
 });
