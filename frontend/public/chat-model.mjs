@@ -738,6 +738,11 @@ export function removeVisibleRoom(state, id, {purge,save}) {
   return 'open';
 }
 
+export function chatFeedScrollTop({initial, saved, before, nearEnd, newHeight}) {
+  if (initial) return saved ?? newHeight;
+  return nearEnd ? newHeight : before;
+}
+
 // Leave/logout retires the view objects themselves, so late callbacks from an
 // old conversation cannot write scroll state into a newly opened view.
 export function createRoomViewCache() {

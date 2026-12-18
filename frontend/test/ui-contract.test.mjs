@@ -1473,3 +1473,10 @@ test('mention picker keeps focus on the same member after a room roster refresh'
   assert.equal(chatModel.mentionFocusTarget([a,b],null,toggle),a);
   assert.equal(chatModel.mentionFocusTarget([],'retired',toggle),toggle);
 });
+
+test('feed repaint restores saved reading position rather than jumping to latest', () => {
+  assert.equal(chatModel.chatFeedScrollTop({initial:true,saved:0,before:37,nearEnd:true,newHeight:900}),0);
+  assert.equal(chatModel.chatFeedScrollTop({initial:true,before:37,nearEnd:false,newHeight:900}),900);
+  assert.equal(chatModel.chatFeedScrollTop({initial:false,before:37,nearEnd:false,newHeight:900}),37);
+  assert.equal(chatModel.chatFeedScrollTop({initial:false,before:37,nearEnd:true,newHeight:900}),900);
+});
