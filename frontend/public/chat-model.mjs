@@ -703,6 +703,21 @@ export function applyRoomSnapshot(state, next, {purge,save}) {
   return true;
 }
 
+/** Retire revoked membership even when the conversation UI is not mounted. */
+export function discardCachedRoom(state, id, {purge,preferred,save}) {
+  purge(id);
+  if (state.roomId===id) {
+    state.roomId=null;
+    state.thread=null;
+    state.mobile=false;
+    state.items=[];
+    state.cursor=null;
+    state.hasMore=false;
+  }
+  state.rooms=state.rooms.filter(room=>room.id!==id);
+  if (preferred()===id) save('');
+}
+
 /** Remove a room immediately on leave or membership revocation. */
 export function removeVisibleRoom(state, id, {purge,save}) {
   purge(id);

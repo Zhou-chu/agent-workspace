@@ -1443,3 +1443,25 @@ test('removing a different room leaves the open conversation and thread alone', 
   assert.deepEqual(state,{rooms:[active],roomId:'active',thread:{id:'thread'},mobile:true});
   assert.deepEqual(purged,['removed']);
 });
+
+test('membership invalidation away from chat clears removed room state and saved selection', () => {
+  const other={id:'other'};
+  const state={page:'settings',rooms:[{id:'gone'},other],roomId:'gone',thread:{id:'t'},
+    mobile:true,items:[{id:'message'}],cursor:'older',hasMore:true};
+  const purged=[], saved=[];
+  const options={purge:id=>purged.push(id),preferred:()=> 'gone',save:id=>saved.push(id)};
+  chatModel.discardCachedRoom(state,'gone',options);
+  assert.deepEqual(state,{page:'settings',rooms:[other],roomId:null,thread:null,mobile:false,
+    items:[],cursor:null,hasMore:false});
+  assert.deepEqual(purged,['gone']);
+  assert.deepEqual(saved,['']);
+});
+
+test('background invalidation does not reset the unrelated active conversation', () => {
+  const active={id:'active'};
+  const state={rooms:[active,{id:'gone'}],roomId:'active',thread:{id:'t'},mobile:true,items:[1],cursor:'older',hasMore:true};
+  chatModel.discardCachedRoom(state,'gone',{
+    purge:id=>assert.equal(id,'gone'),preferred:()=> 'active',save:()=>assert.fail('must keep saved room'),
+  });
+  assert.deepEqual(state,{rooms:[active],roomId:'active',thread:{id:'t'},mobile:true,items:[1],cursor:'older',hasMore:true});
+});
