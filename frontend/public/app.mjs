@@ -1,4 +1,4 @@
-import { createPageNavigator, createSessionBootstrap, resetPageBindings } from './workspace-navigation.mjs';
+import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
@@ -22,12 +22,13 @@ const storage = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* UI remains usable */ } },
 };
-const themes = ['system', 'light', 'dark'];
 const roomViews = createRoomViewCache();
 const retractions = createRetractionQueue();
-let theme = storage.get('workspace.theme');
-if (!themes.includes(theme)) theme = 'system';
-document.documentElement.dataset.theme = theme;
+const theme = createWorkspaceTheme({
+  read: () => storage.get('workspace.theme'),
+  write: value => storage.set('workspace.theme', value),
+  apply: value => { document.documentElement.dataset.theme = value; },
+});
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -1161,13 +1162,9 @@ async function decisionsPage(target, epoch) {
 function settingsPage(target) {
   const info = notice('alert');
   const page = pageFrame(target, '设置');
-  const choice = el('select', { onchange: () => {
-    if (!themes.includes(choice.value)) return;
-    theme = choice.value;
-    document.documentElement.dataset.theme = theme;
-    storage.set('workspace.theme', theme);
-  } }, ...[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([value, label]) => el('option', { value }, label)));
-  choice.value = theme;
+  const choice = el('select', { onchange: () => theme.set(choice.value) },
+    ...[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([value, label]) => el('option', { value }, label)));
+  choice.value = theme.get();
   page.append(el('div', { class: 'inline-form' },
     el('h2', {}, '当前账户'), el('p', {}, state.session.user.name),
     field('本设备主题', choice),
@@ -1199,12 +1196,11 @@ function settingsPage(target) {
     page.append(invite,panel);
   }
 }
-globalThis.setInterval(() => {
-  if (state.session && !state.session.imRealtime && state.page === 'chat' && document.visibilityState !== 'hidden') state.tick?.();
-}, 5000);
-function returnToChat() {
-  if(state.page==='chat' && document.visibilityState==='visible' && document.hasFocus()) state.reconcile?.();
-}
-document.addEventListener('visibilitychange',returnToChat);
-document.defaultView?.addEventListener('focus',returnToChat);
+const { poll, returnToChat } = createChatActivity(state, {
+  visibility: () => document.visibilityState,
+  hasFocus: () => document.hasFocus(),
+});
+globalThis.setInterval(poll, 5000);
+document.addEventListener('visibilitychange', returnToChat);
+document.defaultView?.addEventListener('focus', returnToChat);
 bootstrap();

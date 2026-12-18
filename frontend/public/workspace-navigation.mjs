@@ -37,3 +37,32 @@ export function createSessionBootstrap({ state, loadSession, openChat, startReal
     }
   };
 }
+
+const themes = ['system', 'light', 'dark'];
+
+export function createWorkspaceTheme({ read, write, apply }) {
+  const stored = read();
+  let selected = themes.includes(stored) ? stored : 'system';
+  apply(selected);
+  return {
+    get: () => selected,
+    set(value) {
+      if (!themes.includes(value)) return false;
+      selected = value;
+      apply(value);
+      write(value);
+      return true;
+    },
+  };
+}
+
+export function createChatActivity(state, { visibility, hasFocus }) {
+  return {
+    poll() {
+      if (state.session && !state.session.imRealtime && state.page === 'chat' && visibility() !== 'hidden') state.tick?.();
+    },
+    returnToChat() {
+      if (state.page === 'chat' && visibility() === 'visible' && hasFocus()) state.reconcile?.();
+    },
+  };
+}

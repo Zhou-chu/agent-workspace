@@ -73,6 +73,20 @@ test('frontend-only browser renders shared history, handles a service error and 
   });
 });
 
+test('frontend-only browser keeps the selected theme across reloads', async () => {
+  await isolatedFrontend({}, async ({ page, origin }) => {
+    await page.goto(origin);
+    const settings = page.getByRole('button', { name: '设置', exact: true });
+    await settings.click();
+    await page.getByLabel('本设备主题').selectOption('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await settings.click();
+    await expect(page.getByLabel('本设备主题')).toHaveValue('dark');
+  });
+});
+
 test('frontend-only browser distinguishes empty room history from an expired session',async()=>{
   await isolatedFrontend({empty:true},async({page,origin})=>{
     await page.goto(origin);

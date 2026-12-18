@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPageNavigator, createSessionBootstrap, resetPageBindings } from '../public/workspace-navigation.mjs';
+import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from '../public/workspace-navigation.mjs';
 
 test('leaving a page stops recording and clears only its bindings', () => {
   const calls = [];
@@ -114,4 +114,60 @@ test('bootstrap presents current service errors but ignores stale errors', async
     await pending;
   }
   assert.deepEqual(notices, ['offline', '']);
+});
+
+test('validated theme applies at startup and is only persisted for a supported choice', () => {
+  const writes = [], applied = [];
+  const theme = createWorkspaceTheme({
+    read: () => 'old-theme', write: value => writes.push(value), apply: value => applied.push(value),
+  });
+  assert.equal(theme.get(), 'system');
+  assert.equal(theme.set('guess'), false);
+  assert.equal(theme.set('dark'), true);
+  assert.equal(theme.get(), 'dark');
+  assert.deepEqual(applied, ['system', 'dark']);
+  assert.deepEqual(writes, ['dark']);
+});
+
+test('a previously chosen theme is applied without overwriting the preference', () => {
+  const applied = [];
+  const theme = createWorkspaceTheme({
+    read: () => 'light', write: () => assert.fail('unexpected write'), apply: value => applied.push(value),
+  });
+  assert.equal(theme.get(), 'light');
+  assert.deepEqual(applied, ['light']);
+});
+
+test('fallback polling only runs in a visible legacy chat with a session', () => {
+  const calls = [];
+  const state = { page: 'chat', session: { imRealtime: false }, tick: () => calls.push('tick') };
+  let visibility = 'hidden';
+  const activity = createChatActivity(state, { visibility: () => visibility, hasFocus: () => true });
+  activity.poll();
+  visibility = 'visible';
+  activity.poll();
+  state.session.imRealtime = true;
+  activity.poll();
+  state.session = null;
+  activity.poll();
+  state.session = { imRealtime: false };
+  state.page = 'settings';
+  activity.poll();
+  assert.deepEqual(calls, ['tick']);
+});
+
+test('focus reconciliation ignores other pages, hidden tabs and unfocused documents', () => {
+  const calls = [];
+  const state = { page: 'chat', reconcile: () => calls.push('reconcile') };
+  let visibility = 'hidden', focused = true;
+  const activity = createChatActivity(state, { visibility: () => visibility, hasFocus: () => focused });
+  activity.returnToChat();
+  visibility = 'visible';
+  focused = false;
+  activity.returnToChat();
+  focused = true;
+  activity.returnToChat();
+  state.page = 'settings';
+  activity.returnToChat();
+  assert.deepEqual(calls, ['reconcile']);
 });
