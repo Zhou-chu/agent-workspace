@@ -938,10 +938,19 @@ async function tasksPage(target, epoch) {
 }
 async function agentsPage(target, epoch) {
   const owner = state.session.user.kind === 'human';
-  const [agentsResult, hostResult] = await Promise.all([api('/api/agents'), owner ? api('/api/hosts') : { hosts: [] }]);
-  if (epoch !== state.epoch) return;
+  const devices = createHostListModel([]);
+  const isCurrent = () => state.epoch === epoch;
+  const fetchHosts = async () => (await api('/api/hosts')).hosts;
+  const initialHosts = owner
+    ? devices.refresh(fetchHosts, isCurrent).then(known => ({known, error: null}), error => {
+      if (error.status === 401) throw error;
+      return {known: false, error};
+    })
+    : {known: false, error: null};
+  const [agentsResult, inventory] = await Promise.all([api('/api/agents'), initialHosts]);
+  if (!isCurrent()) return;
   const agents = agentsResult.agents;
-  const devices = createHostListModel(hostResult.hosts);
+  let inventoryKnown = inventory.known;
   state.session.agents = agents;
   const page = pageFrame(target, 'Agent 与设备');
   const agentList = el('div');
@@ -1001,6 +1010,7 @@ async function agentsPage(target, epoch) {
   }
   const hostRows = el('div');
   const listError = notice('alert');
+  if (inventory.error) listError.textContent = inventory.error.message;
   const openDetails = new Set();
   const retryIds = new Map();
   const busyHosts = new Set();
@@ -1029,8 +1039,12 @@ async function agentsPage(target, epoch) {
   hostRegisterBox.addEventListener('toggle', () => { if (!hostRegisterBox.open) clearDeviceSecret(); });
   async function reloadHosts() {
     try {
-      const applied = await devices.refresh(async () => (await api('/api/hosts')).hosts, () => state.epoch === epoch);
-      if (applied) { paintHosts(); listError.textContent = ''; }
+      const applied = await devices.refresh(fetchHosts, isCurrent);
+      if (applied) {
+        inventoryKnown = true;
+        paintHosts();
+        listError.textContent = '';
+      }
     } catch (error) { listError.textContent = error.message; }
   }
   const refreshDevices = button('刷新设备', async () => {
@@ -1040,7 +1054,12 @@ async function agentsPage(target, epoch) {
   let hostRowGeneration = 0;
   function paintHosts() {
     const render = ++hostRowGeneration;
-    hostRows.replaceChildren(listRows(devices.list(), host => {
+    const items = devices.list();
+    if (!inventoryKnown && !items.length) {
+      hostRows.replaceChildren();
+      return;
+    }
+    hostRows.replaceChildren(listRows(items, host => {
       const path = '/api/hosts/' + encodeURIComponent(host.id);
       const panel = el('div', { class: 'stack' });
       const checkRows = el('div');

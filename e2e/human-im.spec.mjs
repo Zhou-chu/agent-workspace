@@ -990,3 +990,27 @@ test('device list keeps existing rows on an incomplete refresh and recovers on r
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('initial device inventory failure does not block the Agent tab or device retry', async () => {
+  const {origin, ownerKey, stop} = await launch();
+  let browser;
+  try {
+    browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page = await browser.newPage();
+    await login(page, origin, ownerKey);
+    await page.route('**/api/hosts', route => route.fulfill({status:200,json:{}}));
+    await page.getByRole('button',{name:'Agent 与设备',exact:true}).click();
+    await expect(page.getByText('添加 Agent',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'设备',exact:true}).click();
+    const error = page.getByText('无法读取设备列表。',{exact:true});
+    const empty = page.getByText('暂无已登记设备。',{exact:true});
+    await expect(error).toBeVisible();
+    await expect(empty).toHaveCount(0);
+    await page.unroute('**/api/hosts');
+    await page.getByRole('button',{name:'刷新设备',exact:true}).click();
+    await expect(error).toHaveCount(0);
+    await expect(empty).toBeVisible();
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
