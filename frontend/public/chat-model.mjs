@@ -703,6 +703,20 @@ export function applyRoomSnapshot(state, next, {purge,save}) {
   return true;
 }
 
+/** Remove a room immediately on leave or membership revocation. */
+export function removeVisibleRoom(state, id, {purge,save}) {
+  purge(id);
+  const next = state.rooms.filter(room=>room.id!==id);
+  if (next.length===state.rooms.length) return 'unchanged';
+  state.rooms=next;
+  if (state.roomId!==id) return 'paint';
+  state.roomId=chooseRoom(next,null);
+  state.thread=null;
+  state.mobile=false;
+  save(state.roomId ?? '');
+  return 'open';
+}
+
 // Leave/logout retires the view objects themselves, so late callbacks from an
 // old conversation cannot write scroll state into a newly opened view.
 export function createRoomViewCache() {

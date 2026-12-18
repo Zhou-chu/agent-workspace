@@ -1417,3 +1417,29 @@ test('entering chat preserves a still-visible thread and restores a saved room o
   chatModel.initializeChatRooms(state, [], options);
   assert.equal(state.roomId, null);
 });
+
+test('a visible room removal retires only that room and moves the selected view out of detail', () => {
+  const removed = {id:'removed', managed:true};
+  const next = {id:'next'};
+  const state = {rooms:[removed,next],roomId:removed.id,thread:{id:'thread'},mobile:true};
+  const purged = [], saved = [];
+  const options = {purge:id=>purged.push(id),save:id=>saved.push(id)};
+  assert.equal(chatModel.removeVisibleRoom(state,removed.id,options),'open');
+  assert.deepEqual(state,{rooms:[next],roomId:next.id,thread:null,mobile:false});
+  assert.equal(chatModel.removeVisibleRoom(state,removed.id,options),'unchanged');
+  assert.equal(chatModel.removeVisibleRoom(state,next.id,options),'open');
+  assert.deepEqual(state,{rooms:[],roomId:null,thread:null,mobile:false});
+  assert.deepEqual(purged,['removed','removed','next']);
+  assert.deepEqual(saved,['next','']);
+});
+
+test('removing a different room leaves the open conversation and thread alone', () => {
+  const active = {id:'active'};
+  const state = {rooms:[{id:'removed'},active],roomId:active.id,thread:{id:'thread'},mobile:true};
+  const purged = [];
+  assert.equal(chatModel.removeVisibleRoom(state,'removed',{
+    purge:id=>purged.push(id),save:()=>assert.fail('must not replace the saved selection'),
+  }),'paint');
+  assert.deepEqual(state,{rooms:[active],roomId:'active',thread:{id:'thread'},mobile:true});
+  assert.deepEqual(purged,['removed']);
+});
