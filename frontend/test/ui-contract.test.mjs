@@ -1385,3 +1385,35 @@ test('an undated message does not repeat the surrounding date divider',()=>{
   const rows=[...messageFeedRows([{createdAt:date},{createdAt:'unavailable'},{createdAt:date}])];
   assert.equal(rows.filter(row=>row.day).length,1);
 });
+
+test('entering chat after a room disappears clears the old thread and mobile selection', () => {
+  const state = {
+    rooms: [{ id: 'removed', managed: true }, { id: 'kept', managed: true }, { id: 'legacy' }],
+    roomId: 'removed', thread: { id: 'old-thread' }, mobile: true,
+  };
+  const purged = [], next = [{ id: 'kept' }];
+  chatModel.initializeChatRooms(state, next, {
+    purge: roomId => purged.push(roomId), preferred: () => assert.fail('live selection should take priority'),
+  });
+  assert.deepEqual(purged, ['removed']);
+  assert.equal(state.rooms, next);
+  assert.equal(state.roomId, 'kept');
+  assert.equal(state.thread, null);
+  assert.equal(state.mobile, false);
+});
+
+test('entering chat preserves a still-visible thread and restores a saved room only when needed', () => {
+  const thread = { id: 'visible-thread' }, rooms = [{ id: 'first' }, { id: 'second' }];
+  const state = { rooms, roomId: 'first', thread, mobile: true };
+  const options = { purge: () => assert.fail('unexpected purge'), preferred: () => 'second' };
+  chatModel.initializeChatRooms(state, rooms, options);
+  assert.equal(state.roomId, 'first');
+  assert.equal(state.thread, thread);
+  assert.equal(state.mobile, true);
+  state.roomId = null;
+  chatModel.initializeChatRooms(state, rooms, options);
+  assert.equal(state.roomId, 'second');
+  assert.equal(state.thread, null);
+  chatModel.initializeChatRooms(state, [], options);
+  assert.equal(state.roomId, null);
+});

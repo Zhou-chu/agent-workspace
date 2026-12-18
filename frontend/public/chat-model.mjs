@@ -672,13 +672,29 @@ export function createChatEventHandler(state, discardCachedGroup) {
   };
 }
 
+function replaceRoomList(state, next, purge) {
+  const ids = new Set(next.map(room => room.id));
+  for (const room of state.rooms) {
+    if (room.managed === true && !ids.has(room.id)) purge(room.id);
+  }
+  state.rooms = next;
+  return ids;
+}
+
+/** On re-entry, restore a saved room only when there is no current selection. */
+export function initializeChatRooms(state, next, { purge, preferred }) {
+  replaceRoomList(state, next, purge);
+  const selected = chooseRoom(next, state.roomId ?? preferred());
+  if (selected !== state.roomId) {
+    state.roomId = selected;
+    state.thread = null;
+    state.mobile = false;
+  }
+}
+
 /** Reconcile the authorized room list after a refresh or reconnect. */
 export function applyRoomSnapshot(state, next, {purge,save}) {
-  const ids=new Set(next.map(room=>room.id));
-  for(const room of state.rooms) {
-    if(room.managed===true&&!ids.has(room.id)) purge(room.id);
-  }
-  state.rooms=next;
+  const ids = replaceRoomList(state, next, purge);
   if(ids.has(state.roomId)) return false;
   state.roomId=chooseRoom(next,null);
   state.thread=null;
