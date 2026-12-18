@@ -1,3 +1,4 @@
+import { createPageNavigator, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
@@ -81,12 +82,8 @@ function discardCachedGroup(id) {
 function mountLogin(text = '') {
   realtime.stop();
   state.epoch += 1;
-  state.stopRecording?.();
-  state.stopRecording=undefined;
-  state.finishVisibleSend=undefined;
+  resetPageBindings(state);
   state.session = null;
-  state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
-  state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
   state.items = [];
   state.rooms = [];
   state.roomId = null;
@@ -154,28 +151,15 @@ function frame(page) {
   panel.replaceChildren(el('div', { class: 'view-loading', role: 'status' }, '正在载入…'));
   return panel;
 }
-async function changePage(page) {
-  if (!state.session) return;
-  state.page = page;
-  const active = ++state.epoch;
-  state.stopRecording?.();
-  state.stopRecording=undefined;
-  state.finishVisibleSend=undefined;
-  state.reconcile = state.refreshRooms = state.refreshContacts = state.sync = state.tick = undefined;
-  state.refreshGroupInvites = state.refreshManagedGroup = state.discardManagedRoom = undefined;
-  const target = frame(page);
-  try {
-    if (page === 'chat') await chatPage(target, active);
-    if (page === 'tasks') await tasksPage(target, active);
-    if (page === 'agents') await agentsPage(target, active);
-    if (page === 'settings') settingsPage(target);
-    if (page === 'decisions') await decisionsPage(target, active);
-  } catch (error) {
-    if (active !== state.epoch) return;
-    if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
-    target.replaceChildren(el('div', { class: 'page' }, el('p', { role: 'alert' }, error.message), button('重试', () => changePage(page))));
-  }
-}
+const changePage = createPageNavigator({
+  state,
+  frame,
+  pages: { chat: chatPage, tasks: tasksPage, agents: agentsPage, settings: settingsPage, decisions: decisionsPage },
+  onExpired: () => mountLogin('登录已失效，请重新登录。'),
+  onFailure: (target, error, retry) => {
+    target.replaceChildren(el('div', { class: 'page' }, el('p', { role: 'alert' }, error.message), button('重试', retry)));
+  },
+});
 function pageFrame(container, title, ...actions) {
   const body = el('div', { class: 'page' }, el('header', { class: 'page-head' },
     el('div', { class: 'page-title' }, el('span', { class: 'overline' }, 'AgentChat'), el('h1', {}, title)),
