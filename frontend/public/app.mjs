@@ -1,6 +1,6 @@
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, applyRoomSnapshot, chooseRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, isSendShortcut } from './chat-model.mjs';
-import { hostStatus, checkStatus, mayRequestCheck, readDeviceCheckHistory, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -1014,7 +1014,6 @@ async function agentsPage(target, epoch) {
   const openDetails = new Set();
   const checkRequests = createDeviceCheckRequests(requestId);
   const busyHosts = new Set();
-  const checkEpoch = new Map();
   const hostName = el('input', { required: '', maxlength: '100' });
   const hostError = notice('alert');
   const hostKey = el('div', { class: 'device-secret' });
@@ -1066,14 +1065,12 @@ async function agentsPage(target, epoch) {
       const historyError = notice('status');
       const info = notice('status');
       const controls = el('div', { class: 'row' });
+      const history = createDeviceCheckHistoryLoader(host.id);
+      const current = () => details.open && hostRowGeneration === render && state.epoch === epoch;
       async function showChecks() {
-        const call = (checkEpoch.get(host.id) ?? 0) + 1;
-        checkEpoch.set(host.id, call);
-        const current = () => hostRowGeneration === render && checkEpoch.get(host.id) === call && state.epoch === epoch;
         try {
-          const response = await api(path + '/status-checks');
-          if (!current()) return;
-          const checks = readDeviceCheckHistory(response, host.id);
+          const checks = await history.refresh(() => api(path + '/status-checks'), current);
+          if (!checks || !current()) return;
           checkRows.replaceChildren(listRows(checks, check => {
             const result = check.status === 'completed' && check.result;
             return el('div', { class: 'stack' },
@@ -1089,7 +1086,8 @@ async function agentsPage(target, epoch) {
       details.open = openDetails.has(host.id);
       details.addEventListener('toggle', () => {
         if (hostRowGeneration !== render) return;
-        if (details.open) { openDetails.add(host.id); showChecks(); } else openDetails.delete(host.id);
+        if (details.open) { openDetails.add(host.id); showChecks(); }
+        else { openDetails.delete(host.id); history.invalidate(); }
       });
       const request = button('请求只读检查', async () => {
         if (busyHosts.has(host.id)) return;

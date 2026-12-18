@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, readDeviceCheckHistory, createDeviceCheckRequests, createHostListModel } from '../public/host-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, nextCheckRequestId, readDeviceCheckReceipt, readDeviceCheckHistory, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from '../public/host-model.mjs';
 
 test('device status never conflates registration with verified contact', () => {
   assert.equal(hostStatus('never_seen'), '尚未连接');
@@ -135,4 +135,30 @@ test('device history accepts a verified empty list or complete receipts for this
     {checks:[{...row,createdAt:'invalid'}]}, {checks:[{...row,result:completed.result}]},
     {checks:[{...completed,result:null}]}, {checks:new Array(101).fill(row)},
   ]) assert.throws(() => readDeviceCheckHistory(response,'device'), /检查记录格式无效/);
+});
+
+test('only the current device history response can update the panel', async () => {
+  const loader = createDeviceCheckHistoryLoader('device');
+  let resolve, reject;
+  const obsolete = loader.refresh(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
+  assert.deepEqual(await loader.refresh(async () => ({checks:[]})), []);
+  resolve({checks:[{}]});
+  assert.equal(await obsolete, undefined);
+
+  const failure = loader.refresh(() => new Promise((_, no) => { reject = no; }));
+  assert.deepEqual(await loader.refresh(async () => ({checks:[]})), []);
+  reject(new Error('old network error'));
+  assert.equal(await failure, undefined);
+  await assert.rejects(loader.refresh(async () => ({checks:[{}]})), /检查记录格式无效/);
+});
+
+test('closing the device detail invalidates a pending read without breaking reopen', async () => {
+  const loader = createDeviceCheckHistoryLoader('device');
+  let resolve;
+  const closing = loader.refresh(() => new Promise(yes => { resolve = yes; }));
+  loader.invalidate();
+  resolve({checks:[]});
+  assert.equal(await closing, undefined);
+  assert.equal(await loader.refresh(async () => ({checks:[]}), () => false), undefined);
+  assert.deepEqual(await loader.refresh(async () => ({checks:[]})), []);
 });

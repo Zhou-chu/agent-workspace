@@ -42,6 +42,25 @@ export function readDeviceCheckHistory(response, hostId) {
   return checks;
 }
 
+export function createDeviceCheckHistoryLoader(hostId) {
+  let generation = 0;
+  return {
+    invalidate() { generation++; },
+    async refresh(load, isActive = () => true) {
+      if (!isActive()) return undefined;
+      const ticket = ++generation;
+      const current = () => ticket === generation && isActive();
+      try {
+        const response = await load();
+        if (current()) return readDeviceCheckHistory(response, hostId);
+      } catch (error) {
+        if (current()) throw error;
+      }
+      return undefined;
+    },
+  };
+}
+
 export function createDeviceCheckRequests(createId) {
   const awaitingReceipt = new Map();
   return {
