@@ -954,3 +954,39 @@ test('an older device list cannot hide a newly registered device', async () => {
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('device list keeps existing rows on an incomplete refresh and recovers on retry', async () => {
+  const {origin, ownerKey, stop} = await launch();
+  let browser;
+  try {
+    browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await login(page, origin, ownerKey);
+    await page.getByRole('button',{name:'Agent 与设备',exact:true}).click();
+    await page.getByRole('button',{name:'设备',exact:true}).click();
+    await page.getByText('登记新设备',{exact:true}).click();
+    await page.getByLabel('设备名称').fill('回归验收设备');
+    await page.getByRole('button',{name:'登记设备',exact:true}).click();
+    const device = page.getByRole('heading',{name:'回归验收设备',exact:true});
+    const refresh = page.getByRole('button',{name:'刷新设备',exact:true});
+    const notice = page.getByText('无法读取设备列表。',{exact:true});
+    await expect(device).toBeVisible();
+    await page.route('**/api/hosts', route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      return route.fulfill({status:200,json:{}});
+    });
+    await refresh.click();
+    await expect(notice).toBeVisible();
+    await expect(device).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    await page.unroute('**/api/hosts');
+    await refresh.click();
+    await expect(notice).toHaveCount(0);
+    await expect(device).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
