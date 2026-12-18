@@ -63,3 +63,32 @@ test('retracted rows never project an old attachment and retain the timestamp',(
   assert.deepEqual([projection.body,projection.mentions,projection.replyTo,projection.retractedAt],['',[],null,retractedAt]);
   assert.equal(Object.hasOwn(projection,'attachment'),false);
 });
+
+test('a workspace page advances to the last returned message, never the lookahead',()=>{
+  const page=workspace.buildWorkspaceMessagePage([
+    {...messageRow,seq:21},
+    {...messageRow,id:'m2',seq:34},
+    {...messageRow,id:'m3',seq:35},
+  ],'7',2);
+  assert.deepEqual(page.messages.map(item=>item.id),['m1','m2']);
+  assert.equal(page.nextCursor,'34');
+  assert.equal(page.hasMore,true);
+  const final=workspace.buildWorkspaceMessagePage([{...messageRow,id:'m3',seq:35}],'34',2);
+  assert.equal(final.nextCursor,'35');
+  assert.equal(final.hasMore,false);
+});
+
+test('an empty workspace page retains the supplied cursor exactly',()=>{
+  assert.deepEqual(workspace.buildWorkspaceMessagePage([],'0007',2),{
+    messages:[],nextCursor:'0007',hasMore:false,
+  });
+});
+
+test('retraction policy accepts only a matching message from its author and treats repeats as no-ops',()=>{
+  const plan=(row,roomId='r1',authorId='u1')=>workspace.planWorkspaceRetraction(row,roomId,authorId);
+  assert.equal(plan(messageRow),true);
+  assert.equal(plan({...messageRow,retracted_at:'2026-12-18T10:05:00Z'}),false);
+  assert.throws(()=>plan(null),{status:404,message:'Message not found'});
+  assert.throws(()=>plan(messageRow,'other'),{status:404,message:'Message not found'});
+  assert.throws(()=>plan(messageRow,'r1','u2'),{status:403,message:'Only the author can retract this message'});
+});

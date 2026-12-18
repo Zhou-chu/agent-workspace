@@ -97,6 +97,21 @@ export const projectWorkspaceMessage = r => ({id:r.id, roomId:r.room_id, authorI
       attachment:publicAttachment({id:r.attachment_id,name:r.attachment_name,mime:r.attachment_mime,kind:r.attachment_kind,size:r.attachment_size}),
     } : {})});
 
+export function buildWorkspaceMessagePage(rows, cursor, limit) {
+  const page = rows.slice(0,limit);
+  return {
+    messages:page.map(projectWorkspaceMessage),
+    nextCursor:String(page.at(-1)?.seq ?? cursor),
+    hasMore:rows.length>limit,
+  };
+}
+
+export function planWorkspaceRetraction(row, roomId, actorId) {
+  if (!row || row.room_id!==roomId) reject(404,'Message not found');
+  if (row.author_id!==actorId) reject(403,'Only the author can retract this message');
+  return !row.retracted_at;
+}
+
 export const projectWorkspaceTask = (r, dependencyIds) => ({id:r.id,roomId:r.room_id,title:r.title,description:r.description,assigneeId:r.assignee_id,status:r.status,createdAt:r.created_at,version:r.version,dependencyIds});
 
 export const projectWorkspaceDecision = r => ({id:r.id,roomId:r.room_id,authorId:r.author_id,ownerId:r.owner_id,taskRef:r.task_ref,
@@ -319,9 +334,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       return tx(() => {
         requireMembership(a,roomId);
         const row=getMessage(messageId);
-        if (!row || row.room_id!==roomId) reject(404,'Message not found');
-        if (row.author_id!==a.id) reject(403,'Only the author can retract this message');
-        if (row.retracted_at) return projectWorkspaceMessage(row);
+        if (!planWorkspaceRetraction(row,roomId,a.id)) return projectWorkspaceMessage(row);
         run("UPDATE messages SET body='',mentions='[]',retracted_at=? WHERE id=?",now(),messageId);
         run('DELETE FROM message_attachments WHERE message_id=?',messageId);
         run("UPDATE reminders SET state='cancelled' WHERE message_id=? AND state IN ('pending','notification')",messageId);
@@ -342,10 +355,9 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       const rows = thread
         ? all(msgSelect + ' WHERE m.room_id=? AND m.seq>? AND (m.id=? OR m.reply_to=?) ORDER BY m.seq LIMIT ?',roomId,after,thread,thread,limit+1)
         : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,after,limit+1);
-      const page = rows.slice(0,limit);
-      const nextCursor = String(page.at(-1)?.seq ?? cursor);
-      if (consumer && page.length) run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,a.id,consumer,roomId,thread??'',Number(nextCursor));
-      return {messages:page.map(projectWorkspaceMessage),nextCursor,hasMore:rows.length>limit};
+      const page = buildWorkspaceMessagePage(rows,cursor,limit);
+      if (consumer && page.messages.length) run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,a.id,consumer,roomId,thread??'',Number(page.nextCursor));
+      return page;
     },
     send(a,roomId,input,trustedAttachment=null) {
       const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
