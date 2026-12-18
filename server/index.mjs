@@ -55,6 +55,26 @@ function validateOwnerToken(token) {
   if (typeof token!=='string' || token.length<32 || token.length>512 || !/^[A-Za-z0-9_.~+\/-]+$/.test(token))
     throw new Error('WORKSPACE_TOKEN must be a strong 32–512 character non-space token');
 }
+export const isContactPath = path => path==='/api/direct'||path==='/api/contacts'||path.startsWith('/api/contacts/');
+
+export async function handleContactRequest({req,res,method,path,url,actor,contacts,realtime,body,json}) {
+  if(actor.kind!=='human'||req.headers.authorization!==undefined) reject(403,'Human session required');
+  if(method==='GET'&&path==='/api/contacts') return json(res,200,contacts.list(actor));
+  if(method==='GET'&&path==='/api/contacts/search') return json(res,200,{people:contacts.search(actor,url.searchParams.get('q'))});
+  if(method==='POST'&&(path==='/api/contacts/request'||path==='/api/contacts/accept'||path==='/api/direct')){
+    const input=await body(req);
+    if(path==='/api/direct'){
+      const {created,...room}=contacts.openDirect(actor,input.humanId);
+      if(created) realtime.notifyRoom(room.id);
+      return json(res,200,{room});
+    }
+    const {changed,...person}=path.endsWith('/request')?contacts.request(actor,input.humanId):contacts.accept(actor,input.humanId);
+    if(changed) realtime.notifyContacts?.(actor.id,person.id);
+    return json(res,200,{person});
+  }
+  reject(404,'Route not found');
+}
+
 export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, secureCookies=false, publicOrigin=null, extension=null, imObjects=null, createRealtime=null }) {
   validateOwnerToken(ownerToken);
   const expected = Buffer.from(digest(ownerToken),'hex');
@@ -134,23 +154,7 @@ export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, se
         if (extension && await extension({ req,res,method,path,url,json,body,store,actor:auth(req) })) return;
         const actor=auth(req);
         if (!actor) reject(401,'Authentication required');
-        if(modern&&(path==='/api/direct'||path==='/api/contacts'||path.startsWith('/api/contacts/'))){
-          if(actor.kind!=='human'||req.headers.authorization!==undefined) reject(403,'Human session required');
-          if(method==='GET'&&path==='/api/contacts') return json(res,200,store.contacts.list(actor));
-          if(method==='GET'&&path==='/api/contacts/search') return json(res,200,{people:store.contacts.search(actor,url.searchParams.get('q'))});
-          if(method==='POST'&&(path==='/api/contacts/request'||path==='/api/contacts/accept'||path==='/api/direct')){
-            const input=await body(req);
-            if(path==='/api/direct'){
-              const {created,...room}=store.contacts.openDirect(actor,input.humanId);
-              if(created) realtime.notifyRoom(room.id);
-              return json(res,200,{room});
-            }
-            const {changed,...person}=path.endsWith('/request')?store.contacts.request(actor,input.humanId):store.contacts.accept(actor,input.humanId);
-            if(changed) realtime.notifyContacts?.(actor.id,person.id);
-            return json(res,200,{person});
-          }
-          reject(404,'Route not found');
-        }
+        if(modern&&isContactPath(path)) return await handleContactRequest({req,res,method,path,url,actor,contacts:store.contacts,realtime,body,json});
         if(modern&&isGroupPath(path)) return await handleGroupRequest({req,res,method,path,actor,groups:store.groups,realtime,body,json,reject});
         const bindingPath='/api/operator/session-bindings/';
         if (modern && actor.kind==='human' && actor.id!=='owner' &&

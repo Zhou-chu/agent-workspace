@@ -51,6 +51,7 @@
   "test/group-invitation-state-unit.test.mjs": "unit",
   "test/host-status-projection.test.mjs": "unit",
   "test/im-attachment-metadata-unit.test.mjs": "unit",
+  "test/im-contact-http-unit.test.mjs": "unit",
   "test/im-contacts-unit.test.mjs": "unit",
   "test/im-group-http.test.mjs": "unit",
   "test/im-group-http-unit.test.mjs": "unit",
