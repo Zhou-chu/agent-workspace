@@ -193,7 +193,18 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
   const {host:first}=await hostMutation('/api/hosts',{name:'First'},'HostRegister',201,'HostRegistrationReceipt');
   clock+=1000;
   const {host:second,token}=await hostMutation('/api/hosts',{name:'Second'},'HostRegister',201,'HostRegistrationReceipt');
-  store.hosts.heartbeat(store.hosts.authenticate(token),{});
+  const heartbeat=(body,credential=token)=>fetch(origin+'/api/host/heartbeat',{method:'POST',headers:{
+    Authorization:'Bearer '+credential,'Content-Type':'application/json'
+  },body:JSON.stringify(body)});
+  const anonymous=await heartbeat({},'');
+  assert.equal(anonymous.status,401);
+  assert.equal(validate('Error',await anonymous.json()).valid,true);
+  const beat=await heartbeat({});
+  assert.equal(beat.status,200);
+  const beatResult=await beat.json();
+  assert.deepEqual(Object.keys(beatResult),['host']);
+  assert.equal(validate('HostList',{hosts:[beatResult.host]}).valid,true);
+  assert.deepEqual(beatResult.host,{...second,status:'online',lastSeenAt:new Date(clock).toISOString()});
   const res=await list({Cookie:cookie});
   assert.equal(res.status,200);
   const data=await res.json();
@@ -205,6 +216,7 @@ test('actual host inventory exposes status only to its human owner',{timeout:700
   const revoked=await hostMutation(revoke,{},'HostRevoke',200,'HostRevocationReceipt');
   assert.equal(revoked.host.id,second.id);
   assert.equal(revoked.host.status,'revoked');
+  assert.equal((await heartbeat({})).status,401);
   assert.deepEqual(await hostMutation(revoke,{},'HostRevoke',200,'HostRevocationReceipt'),revoked);
   const after=await (await list({Cookie:cookie})).json();
   assert.equal(validate('HostList',after).valid,true);
