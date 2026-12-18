@@ -1014,3 +1014,58 @@ test('initial device inventory failure does not block the Agent tab or device re
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('device check retries an incomplete success receipt without queuing twice', async () => {
+  const {origin, ownerKey, stop} = await launch();
+  let browser;
+  try {
+    browser = await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page = await browser.newPage();
+    await login(page, origin, ownerKey);
+    await page.getByRole('button',{name:'Agent 与设备',exact:true}).click();
+    await page.getByRole('button',{name:'设备',exact:true}).click();
+    await page.getByText('登记新设备',{exact:true}).click();
+    await page.getByLabel('设备名称').fill('回执验收设备');
+    await page.getByRole('button',{name:'登记设备',exact:true}).click();
+    const secret = page.locator('.device-secret .secret');
+    await expect(secret).toBeVisible();
+    const token = await secret.textContent();
+    await page.getByRole('button',{name:'忘记此密钥',exact:true}).click();
+    const heartbeat = await page.request.post(origin + '/api/host/heartbeat',{
+      headers:{Authorization:'Bearer ' + token,Origin:origin},data:{},
+    });
+    expect(heartbeat.status()).toBe(200);
+    await page.getByRole('button',{name:'刷新设备',exact:true}).click();
+    await page.getByText('连接详情',{exact:true}).click();
+    const request = page.getByRole('button',{name:'请求只读检查',exact:true});
+    const submissions = [];
+    let historyPath;
+    await page.route('**/api/hosts/*/status-checks', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      historyPath = route.request().url();
+      submissions.push(route.request().postDataJSON().clientRequestId);
+      const response = await route.fetch();
+      if (submissions.length === 1) return route.fulfill({status:response.status(),json:{check:{}}});
+      return route.fulfill({response});
+    });
+    await request.click();
+    const uncertain = page.getByText(/^未确认创建检查：/);
+    await expect(uncertain).toBeVisible();
+    const first = await page.request.get(historyPath);
+    expect(first.status()).toBe(200);
+    const {checks:[queued,...others]} = await first.json();
+    expect(queued.status).toBe('pending');
+    expect(others).toEqual([]);
+    await request.click();
+    await expect(uncertain).toHaveCount(0);
+    await expect(page.locator('.badge').getByText('等待设备领取',{exact:true})).toHaveCount(1);
+    expect(submissions).toHaveLength(2);
+    expect(submissions[0]).toBeTruthy();
+    expect(submissions[1]).toBe(submissions[0]);
+    const second = await page.request.get(historyPath);
+    expect(second.status()).toBe(200);
+    expect((await second.json()).checks.map(check=>check.id)).toEqual([queued.id]);
+  } finally {
+    try { await browser?.close(); } finally { await stop(); }
+  }
+});
