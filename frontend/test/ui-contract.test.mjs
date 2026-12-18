@@ -1480,3 +1480,22 @@ test('feed repaint restores saved reading position rather than jumping to latest
   assert.equal(chatModel.chatFeedScrollTop({initial:false,before:37,nearEnd:false,newHeight:900}),37);
   assert.equal(chatModel.chatFeedScrollTop({initial:false,before:37,nearEnd:true,newHeight:900}),900);
 });
+
+test('history reconciliation advances the read cursor without repainting an unchanged feed', () => {
+  const items=[{id:'m1',body:'hello'}];
+  const state={items,cursor:'1',hasMore:false};
+  assert.equal(chatModel.applyHistoryBatch(state,{messages:structuredClone(items),nextCursor:'2',hasMore:false},'1'),false);
+  assert.equal(state.cursor,'2');
+  assert.deepEqual(state.items,items);
+});
+
+test('history reconciliation repaints for initial, older-page and edited-message snapshots', () => {
+  const items=[{id:'m1',body:'hello'}];
+  const state={items,cursor:'1',hasMore:false};
+  assert.equal(chatModel.applyHistoryBatch(state,{messages:items,nextCursor:'1',hasMore:false},null),true);
+  assert.equal(chatModel.applyHistoryBatch(state,{messages:items,nextCursor:'1',hasMore:true},'1'),true);
+  assert.equal(state.hasMore,true);
+  const retracted=[{id:'m1',body:'',retracted:true}];
+  assert.equal(chatModel.applyHistoryBatch(state,{messages:retracted,nextCursor:'1',hasMore:true},'1'),true);
+  assert.deepEqual(state.items,retracted);
+});

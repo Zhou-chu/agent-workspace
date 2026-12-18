@@ -1,6 +1,6 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
@@ -592,11 +592,7 @@ async function chatPage(target, epoch) {
           active:()=>marker===state.epoch,threadId:thread?.id,catchUp,fromStart,
         });
         if(!batch||marker!==state.epoch) return;
-        const changed=renderedCursor===null||state.hasMore!==batch.hasMore||JSON.stringify(batch.messages)!==JSON.stringify(state.items);
-        state.items=batch.messages;
-        state.cursor=batch.nextCursor;
-        state.hasMore=batch.hasMore;
-        if(changed) paintFeed();
+        if(applyHistoryBatch(state,batch,renderedCursor)) paintFeed();
         markRendered();
         if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
           info.textContent='';

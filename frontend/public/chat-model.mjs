@@ -170,6 +170,17 @@ export async function loadConversationHistory(load, before, {active, threadId, c
   return {messages:mergeMessages(before.items,page.messages),nextCursor,hasMore:page.hasMore};
 }
 
+// Cursor advancement and visible changes are separate: receipts can change
+// without adding or updating a rendered message.
+export function applyHistoryBatch(state, batch, renderedCursor) {
+  const changed = renderedCursor === null || state.hasMore !== batch.hasMore ||
+    JSON.stringify(batch.messages) !== JSON.stringify(state.items);
+  state.items = batch.messages;
+  state.cursor = batch.nextCursor;
+  state.hasMore = batch.hasMore;
+  return changed;
+}
+
 export function visibleReadCursor({ active, focused, visible, conversationVisible, atBottom, thread, cursor, rendered }) {
   return active && focused && visible && conversationVisible && atBottom && !thread &&
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
