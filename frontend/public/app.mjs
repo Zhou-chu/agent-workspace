@@ -3,6 +3,7 @@ import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
+import { renderChatMessage } from './chat-message-view.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
@@ -492,46 +493,24 @@ async function chatPage(target, epoch) {
       }, { class: 'subtle' }));
     }
     function messageNode(message, presentation) {
-      const {time, datetime, author, agent, avatar}=presentation;
-      const top = el('header', {}, el('strong', {}, author),
-        agent ? el('span', { class: 'badge' }, 'Agent') : null,
-        time ? el('time', { datetime }, time) : null);
-      const content = el('div', { class: 'message-content' }, top);
       const entry=timelineMessage(message,{path,userId:state.session.user.id,modern,thread});
-      if(entry.tombstone) {
-        content.append(el('p',{class:'muted'},'消息已撤回'));
-        return el('li',{class:'message','data-message':message.id},content);
-      }
-      if (entry.replyTo) content.append(el('div', { class: 'muted' }, '回复消息'));
-      if (entry.mentions.length) content.append(el('div', { class: 'statuses' }, ...entry.mentions.map(id => el('span', { class: 'badge' }, '@' + selectedActorName(id)))));
-      if(entry.body) content.append(el('p', { class: 'body' }, entry.body));
-      if(entry.attachment) {
-        const {kind,name,src}=entry.attachment;
-        if(kind==='image') content.append(el('img',{class:'chat-image',alt:name,src,loading:'lazy'}));
-        if(kind==='file') content.append(el('a',{href:src,download:''},'下载 '+name));
-        if(kind==='voice') content.append(el('audio',{src,controls:'',preload:'metadata','aria-label':'语音消息'}));
-      }
-      const actions = el('div', { class: 'row message-actions' }, iconButton('回复', 'reply', () => {
-        draft.replyTo = entry.replyTo ?? message.id;
-        paintReply();
-        input.focus();
-      }, { class: 'subtle reply' }, true));
-      if (entry.threadAction) actions.append(iconButton('查看线程', 'thread', () => {
-        state.thread = message; openRoom(); chat.querySelector('h1')?.focus();
-      }, { class: 'subtle reply' }, true));
-      if(entry.retractPath) actions.append(button('撤回',event=>retractions.retract({
-        roomId:room.id, messageId:message.id, control:event.currentTarget,
-        send:()=>post(entry.retractPath,{}),
-        refresh:()=>refresh(true,true),
-        onError:error=>{
-          if(marker!==state.epoch) return;
-          if(error.status===401) mountLogin('登录已失效，请重新登录。');
-          else info.textContent='未能撤回消息：'+error.message;
-        },
-        findControl:()=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id),
-      }),{class:'subtle','aria-label':'撤回','data-retract':message.id,...(retractions.pending(message.id)?{disabled:''}:{})}));
-      content.append(actions);
-      return el('li', { class: 'message', 'data-message': message.id }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, avatar), content);
+      return renderChatMessage({
+        el,button,iconButton,messageId:message.id,presentation,entry,actorName:selectedActorName,
+        onReply:id=>{draft.replyTo=id;paintReply();input.focus();},
+        onThread:()=>{state.thread=message;openRoom();chat.querySelector('h1')?.focus();},
+        pending:entry.retractPath&&retractions.pending(message.id),
+        onRetract:control=>retractions.retract({
+          roomId:room.id,messageId:message.id,control,
+          send:()=>post(entry.retractPath,{}),
+          refresh:()=>refresh(true,true),
+          onError:error=>{
+            if(marker!==state.epoch) return;
+            if(error.status===401) mountLogin('登录已失效，请重新登录。');
+            else info.textContent='未能撤回消息：'+error.message;
+          },
+          findControl:()=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id),
+        }),
+      });
     }
     function paintFeed() {
       const closeToBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 130;

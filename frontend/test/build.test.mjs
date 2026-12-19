@@ -9,7 +9,7 @@ test('build emits exactly the same assets as the application serves', async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'aw-frontend-build-'));
   t.after(()=>rm(tmp,{recursive:true,force:true}));
   const out=join(tmp,'dist');
-  const assets=['api-client.mjs','app.mjs','chat-model.mjs','host-model.mjs','icons.mjs','index.html','managed-groups.mjs','styles.css','task-artifact-model.mjs','workspace-navigation.mjs'];
+  const assets=['api-client.mjs','app.mjs','chat-message-view.mjs','chat-model.mjs','host-model.mjs','icons.mjs','index.html','managed-groups.mjs','styles.css','task-artifact-model.mjs','workspace-navigation.mjs'];
   await buildFrontend(out);
   assert.deepEqual((await readdir(out)).sort(),assets);
   for (const asset of assets) {
