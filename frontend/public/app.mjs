@@ -1,0 +1,895 @@
+import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
+import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
+import { createTaskArtifactModel } from './task-artifact-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, timelineMessage, isSendShortcut } from './chat-model.mjs';
+import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
+import { createChatFeedView } from './chat-feed-view.mjs';
+import { icon } from './icons.mjs';
+import { createChatContactsPanel } from './chat-contacts-view.mjs';
+import { createChatGroupForm } from './chat-group-form.mjs';
+import { createChatMentionView } from './chat-mention-view.mjs';
+import { createChatRoomListView } from './chat-room-list-view.mjs';
+import { renderChatMessage } from './chat-message-view.mjs';
+import { createChatReplyView } from './chat-reply-view.mjs';
+import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
+import { createApiClient, createImConnection } from './api-client.mjs';
+
+const {api,post,uploadAttachment}=createApiClient();
+const createHumanInvite=createHumanInvitation(post);
+
+const root = document.querySelector('main');
+const state = {
+  page: 'chat', session: null, rooms: [], roomId: null, thread: null, mobile: false,
+  cursor: null, items: [], hasMore: false, epoch: 0,
+};
+const navigation = [
+  ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
+  ['decisions', '待处理'], ['settings', '设置'],
+];
+const storage = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* UI remains usable */ } },
+};
+const roomViews = createRoomViewCache();
+const retractions = createRetractionQueue();
+const theme = createWorkspaceTheme({
+  read: () => storage.get('workspace.theme'),
+  write: value => storage.set('workspace.theme', value),
+  apply: value => { document.documentElement.dataset.theme = value; },
+});
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter(child => child !== null && child !== undefined));
+  return node;
+}
+function button(label, action, attrs = {}) {
+  return el('button', { type: 'button', ...attrs, onclick: action }, label);
+}
+function iconButton(label, glyph, action, attrs = {}, withText = false) {
+  const control = button('', action, { ...attrs, 'aria-label': label, title: label });
+  control.replaceChildren(icon(glyph), ...(withText ? [el('span', {}, label)] : []));
+  return control;
+}
+function brandMark() { return el('div', { class: 'brand', 'aria-hidden': 'true' }, icon('home')); }
+function notice(role = 'status') { return el('div', { class: 'notice', role }); }
+function field(label, input) { return el('label', {}, label, input); }
+function requestId() {
+  return globalThis.crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+}
+const realtime=createImConnection({
+  location:document.URL,
+  connect:url=>new WebSocket(url),
+  onOpen() {
+    if(state.page==='chat') state.reconcile?.();
+  },
+  onEvent: createChatEventHandler(state, discardCachedGroup),
+});
+function startRealtime() {
+  if(state.session?.imRealtime&&typeof WebSocket==='function') realtime.start();
+}
+const purgeRoomView = roomViews.purge;
+function discardCachedGroup(id) {
+  discardCachedRoom(state,id,{
+    purge:purgeRoomView,preferred:()=>storage.get('workspace.room'),save:roomId=>storage.set('workspace.room',roomId),
+  });
+}
+function mountLogin(text = '') {
+  realtime.stop();
+  state.epoch += 1;
+  resetPageBindings(state);
+  state.session = null;
+  state.items = [];
+  state.rooms = [];
+  state.roomId = null;
+  state.thread = null;
+  roomViews.clear();
+  retractions.clear();
+  state.mobile = false;
+  const info = notice('alert');
+  info.textContent = text;
+  const input = el('input', { id: 'login-token', type: 'password', autocomplete: 'current-password', required: '', spellcheck: 'false' });
+  const submit = el('button', { class: 'primary', type: 'submit' }, '登录');
+  const form = el('form', { onsubmit: async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const generation=state.epoch;
+    submit.disabled = true;
+    info.textContent = '';
+    try {
+      await post('/api/login', { token: input.value });
+      input.value = '';
+      if(generation===state.epoch) await bootstrap();
+    } catch (error) { if(generation===state.epoch) info.textContent = error.message; }
+    finally { submit.disabled = false; }
+  } }, el('div', { class: 'login-heading' }, brandMark(), el('h1', {}, 'AgentChat')), field('访问密钥', input), submit, info);
+  root.replaceChildren(el('section', { class: 'login', 'aria-label': '登录' }, form));
+  if (text) input.focus();
+}
+let panel;
+let shell;
+const navControls = new Map();
+function frame(page) {
+  if (!shell?.isConnected) {
+    navControls.clear();
+    panel = el('section', { class: 'view' });
+    const nav = el('nav', { class: 'nav', 'aria-label': '工作台导航' }, brandMark());
+    for (const [id, label] of navigation) {
+      if(state.session.imRealtime && state.session.user.id!=='owner'&&!['chat','settings'].includes(id)) continue;
+      const control = iconButton(label, id, () => changePage(id), { class: 'rail-button rail-' + id }, true);
+      navControls.set(id, control);
+      nav.append(control);
+    }
+    shell = el('div', { class: 'shell' }, nav, panel);
+    root.replaceChildren(shell);
+  }
+  for (const [id, item] of navControls) {
+    if (id === page) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  panel.setAttribute('aria-label', navigation.find(row => row[0] === page)[1]);
+  panel.dataset.page = page;
+  panel.scrollTop = 0;
+  panel.replaceChildren(el('div', { class: 'view-loading', role: 'status' }, '正在载入…'));
+  return panel;
+}
+const changePage = createPageNavigator({
+  state,
+  frame,
+  pages: { chat: chatPage, tasks: tasksPage, agents: agentsPage, settings: settingsPage, decisions: decisionsPage },
+  onExpired: () => mountLogin('登录已失效，请重新登录。'),
+  onFailure: (target, error, retry) => {
+    target.replaceChildren(el('div', { class: 'page' }, el('p', { role: 'alert' }, error.message), button('重试', retry)));
+  },
+});
+const bootstrap = createSessionBootstrap({
+  state,
+  loadSession: async () => readWorkspaceSession(await api('/api/session')),
+  openChat: () => changePage('chat'),
+  startRealtime,
+  showLogin: mountLogin,
+});
+function pageFrame(container, title, ...actions) {
+  const body = el('div', { class: 'page' }, el('header', { class: 'page-head' },
+    el('div', { class: 'page-title' }, el('span', { class: 'overline' }, 'AgentChat'), el('h1', {}, title)),
+    actions.length ? el('div', { class: 'row' }, ...actions) : null));
+  container.replaceChildren(body);
+  return body;
+}
+function listRows(items, child, empty) {
+  return items.length ? el('ul', { class: 'list' }, ...items.map(item => el('li', {}, child(item)))) : el('p', { class: 'empty' }, empty);
+}
+async function chatPage(target, epoch) {
+  const loaded = readRoomListReceipt(await api('/api/rooms'));
+  if (epoch !== state.epoch) return;
+  initializeChatRooms(state, loaded, {
+    purge: purgeRoomView, preferred: () => storage.get('workspace.room'),
+  });
+  const roomRows = el('div', { class: 'room-rows' });
+  const roomHead = el('div', { class: 'room-section-head' });
+  const roomCreate = el('div', { class: 'room-create' });
+  const roomRefreshNotice=notice('status');
+  roomRefreshNotice.textContent='会话列表未刷新，仍显示上次加载的会话。';
+  const retryRooms=button('重试会话列表',()=>{void refreshRooms();},{class:'subtle'});
+  const roomRefreshFeedback=el('div',{hidden:''},roomRefreshNotice,retryRooms);
+  const modern = state.session.imRealtime === true;
+  const managedGroups = modern && state.session.managedGroups===true && state.session.user.kind==='human';
+  const managedUI = {el,button,iconButton,notice,listRows,humanTime,field,api,post};
+  const groupInvites = managedGroups ? createGroupInvites(managedUI,{
+    userId:state.session.user.id,active:()=>activeChat(),
+    openRoom:async id=>{
+      try {
+        const {room}=await api('/api/im/groups/'+encodeURIComponent(id));
+        if(!activeChat()) return;
+        if(!state.rooms.some(item=>item.id===id)) state.rooms.push(room);
+        selectRoom(id);
+      } finally {void refreshRooms();}
+    },
+  }) : null;
+  const contacts = modern && state.session.user.kind==='human'
+    ? createChatContactsPanel({document,el,button,iconButton,notice,listRows,field,api,post,
+      active:()=>chat.isConnected && state.page==='chat',openDirect:room=>{
+      if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
+      contacts.close();
+      selectRoom(room.id);
+      void refreshRooms();
+    }}) : null;
+  const rooms = el('aside', { class: 'room-list', 'aria-label': modern ? '会话列表' : '群聊列表' },
+    el('div', { class: 'workspace-masthead' }, el('span', { class: 'overline' }, '工作台'), el('h2', {}, 'AgentChat')),
+    el('section', { class: 'room-index' }, roomHead, roomRefreshFeedback, roomCreate, contacts?.panel, groupInvites?.panel, roomRows),
+    el('div', { class: 'workspace-account' }, el('div', { class: 'workspace-account-mark', 'aria-hidden': 'true' },
+      Array.from(state.session.user.name)[0] ?? '·'), el('span', {}, state.session.user.name)));
+  const chat = el('div', { class: 'chat' }, rooms);
+  target.replaceChildren(chat);
+  function selectRoom(id) {
+    state.roomId = id;
+    state.thread = null;
+    state.mobile = true;
+    storage.set('workspace.room',id);
+    openRoom();
+    chat.querySelector('h1')?.focus();
+  }
+  const activeChat = () => chat.isConnected && state.page==='chat';
+  const roomList=createChatRoomListView({
+    document,el,iconButton,rows:roomRows,onSelect:selectRoom,
+    onEmptyFocus:()=>(roomHead.querySelector('button')??roomHead.querySelector('h2'))?.focus({preventScroll:true}),
+  });
+  function paintRooms() { roomList.paint(state.rooms,state.roomId,modern); }
+  const refreshRooms=createRoomRefresher({
+    active:()=>activeChat()&&modern,
+    load:async()=>readRoomListReceipt(await api('/api/rooms')),
+    apply:next=>{
+      const restoreFocus=document.activeElement===retryRooms;
+      if(JSON.stringify(next)!==JSON.stringify(state.rooms)) {
+        if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {
+          openRoom();
+        } else paintRooms();
+      }
+      roomRefreshFeedback.hidden=true;
+      if(restoreFocus) (roomRows.querySelector('[aria-current]')??roomHead.querySelector('h2'))?.focus();
+    },
+    onExpired:()=>mountLogin('登录已失效，请重新登录。'),
+    onError:()=>{roomRefreshFeedback.hidden=false;},
+  });
+  function discardManagedRoom(id) {
+    const update=removeVisibleRoom(state,id,{purge:purgeRoomView,save:roomId=>storage.set('workspace.room',roomId)});
+    if(update==='open') openRoom();
+    if(update==='paint') paintRooms();
+    void refreshRooms();
+  }
+
+  const {toggle:createToggle}=createChatGroupForm({
+    el,button,iconButton,field,notice,mount:roomCreate,managed:managedGroups,
+    inviterId:state.session.user.id,api,post,active:activeChat,readEpoch:()=>state.epoch,
+    rememberRoom:room=>{if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);},
+    selectRoom,refreshRooms,paintRooms,
+  });
+  roomHead.replaceChildren(el('h2', {tabindex:'-1'}, modern?'会话':'群聊'), el('div',{class:'row room-actions'},
+    contacts?.toggle, groupInvites?.toggle, managedGroups||state.session.user.id==='owner'?createToggle:null));
+  state.refreshRooms=refreshRooms;
+  state.refreshContacts=contacts?.refresh;
+  state.refreshGroupInvites=groupInvites?.refresh;
+  state.discardManagedRoom=managedGroups?discardManagedRoom:undefined;
+  state.reconcile=()=>{
+    void refreshRooms();
+    void contacts?.refresh();
+    void groupInvites?.refresh();
+    state.refreshManagedGroup?.();
+    state.sync?.();
+  };
+  function openRoom() {
+    const marker = ++state.epoch;
+    state.stopRecording?.();
+    state.stopRecording=undefined;
+    state.finishVisibleSend=undefined;
+    const room = state.rooms.find(item => item.id === state.roomId);
+    const thread = state.thread;
+    const direct = room?.kind==='direct';
+    const managed = managedGroups&&room?.managed===true;
+    const roomPath = '/api/rooms/' + encodeURIComponent(state.roomId ?? '');
+    const path = roomPath + '/messages';
+    const view = roomViews.open(state.roomId, thread?.id ?? null);
+    const {draft} = view;
+    state.items = [];
+    state.cursor = null;
+    state.hasMore = false;
+    chat.dataset.mobile = state.mobile ? 'conversation' : 'rooms';
+    paintRooms();
+    state.tick=state.sync=state.refreshManagedGroup=undefined;
+    chat.querySelector('.conversation')?.remove();
+    if (!room) return;
+    const info = notice('status');
+    const feed = el('ol', { class: 'feed', 'aria-label': direct?'私聊消息':'群聊消息', tabindex: '0', onscroll: () => {
+      void acknowledgeRead();
+      if (!feedView.restoringScroll()) {
+        view.saveScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16 ? null : feed.scrollTop);
+      }
+    } });
+    const input = el('textarea', { 'aria-label': '消息正文', placeholder: '写一条消息…', maxlength: '10000', required: '', rows: '2',
+      oninput: () => { draft.body = input.value; },
+      onkeydown: event => {
+        if (isSendShortcut(event, submit.disabled)) {
+          event.preventDefault(); input.form.requestSubmit();
+        }
+      } });
+    input.value = draft.body;
+    const submit = el('button', { type: 'submit', class: 'primary send-button', title: '发送（Ctrl / ⌘ + Enter）' }, el('span', {}, '发送'), icon('send'));
+    const mentionView=createChatMentionView({
+      document,el,button,iconButton,draft,knownActors:[state.session.user,...(state.session.agents??[])],
+      refreshMembers:()=>refreshMembers(),
+    });
+    const {selected,choices,toggle,setOpen:setMentionPicker,paint:paintMentions,actorName:selectedActorName}=mentionView;
+    function exitThread() { state.thread=null;openRoom();chat.querySelector('h1')?.focus(); }
+    const {panel:reply,paint:paintReply,select:selectReply}=createChatReplyView({
+      el,button,draft,thread,findMessage:id=>state.items.find(item=>item.id===id),
+      focusInput:()=>input.focus(),exitThread,
+    });
+    function messageNode(message, presentation) {
+      const entry=timelineMessage(message,{path,userId:state.session.user.id,modern,thread});
+      return renderChatMessage({
+        el,button,iconButton,messageId:message.id,presentation,entry,actorName:selectedActorName,
+        onReply:selectReply,
+        onThread:()=>{state.thread=message;openRoom();chat.querySelector('h1')?.focus();},
+        pending:entry.retractPath&&retractions.pending(message.id),
+        onRetract:control=>retractions.retract({
+          roomId:room.id,messageId:message.id,control,
+          send:()=>post(entry.retractPath,{}),
+          refresh:()=>refresh(true,true),
+          onError:error=>{
+            if(marker!==state.epoch) return;
+            if(error.status===401) mountLogin('登录已失效，请重新登录。');
+            else info.textContent='未能撤回消息：'+error.message;
+          },
+          findControl:()=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id),
+        }),
+      });
+    }
+    const feedView=createChatFeedView({
+      document,feed,el,button,icon,thread,direct,managed,readScroll:()=>view.scroll(),
+      loadMore:()=>refresh(true),renderMessage:messageNode,
+    });
+    let renderedCursor=null, renderedCount=0;
+    const acknowledgeRead=createReadAcknowledger({
+      visibleCursor:()=>visibleReadCursor({
+        active:modern&&marker===state.epoch&&feed.isConnected,
+        focused:document.hasFocus(), visible:document.visibilityState==='visible',
+        conversationVisible:state.mobile||!document.defaultView?.matchMedia?.('(max-width: 760px)').matches,
+        atBottom:feed.scrollHeight-feed.scrollTop-feed.clientHeight<16,
+        thread, cursor:renderedCursor, rendered:renderedCount,
+      }),
+      send:async cursor=>requireReadReceipt(await post(roomPath+'/read',{cursor}),room.id,cursor),
+      onAccepted:()=>{void refreshRooms();},
+      onError:error=>{
+        if(marker===state.epoch&&error.status===401) mountLogin('登录已失效，请重新登录。');
+      },
+    });
+    function markRendered() {
+      renderedCursor=state.cursor;
+      renderedCount=state.items.length;
+      void acknowledgeRead();
+    }
+    const refresh = createHistoryRefreshQueue({
+      active: () => marker === state.epoch, modern, hasMore: () => state.hasMore, load: loadHistory,
+    });
+    async function loadHistory(explicit, fromStart) {
+      try {
+        const catchUp=modern&&direct&&!thread;
+        const batch=await loadConversationHistory(query=>api(path+'?'+query),state,{
+          active:()=>marker===state.epoch,threadId:thread?.id,catchUp,fromStart,
+        });
+        if(!batch||marker!==state.epoch) return;
+        if(applyHistoryBatch(state,batch,renderedCursor)) feedView.paint(state.items,state.hasMore);
+        markRendered();
+        if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
+          info.textContent='';
+          delete info.dataset.error;
+        }
+      } catch (error) {
+        if (marker !== state.epoch) return;
+        if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
+        info.dataset.error = 'refresh';
+        info.textContent = `消息未刷新：${error.message}`;
+      }
+    }
+    const mediaStatus=notice('status');
+    const uploadStatuses=el('div',{'aria-live':'polite'});
+    const attachmentStatus=createAttachmentStatusView({
+      document,el,button,panel:uploadStatuses,focusComposer:()=>input.focus({preventScroll:true}),
+    });
+    const sendMedia=createAttachmentSender({
+      current:()=>marker===state.epoch,
+      nextRequestId:requestId,
+      upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind,file),
+      onPending:attachmentStatus.pending,
+      onConfirmed:attachmentStatus.confirmed,
+      refresh:()=>refresh(true,true),
+      onRefreshError:()=>{
+        info.dataset.error='refresh';
+        info.textContent='附件已发送，但消息列表未刷新。';
+      },
+      onExpired:()=>mountLogin('登录已失效，请重新登录。'),
+      onUnconfirmed:attachmentStatus.unconfirmed,
+    });
+    function mediaPicker(label,kind,accept) {
+      const pick=el('input',{type:'file','aria-label':label,accept,
+        onchange:event=>{
+          const element=event.currentTarget;
+          const file=element.files[0];
+          element.value='';
+          void sendMedia(file,kind);
+        }});
+      return el('label',{class:'media-picker'},label,pick);
+    }
+    const record=button('录制语音',createVoiceComposerToggle({
+      status:mediaStatus,current:()=>marker===state.epoch,
+      supported:()=>navigator.mediaDevices?.getUserMedia&&globalThis.MediaRecorder?.isTypeSupported('audio/webm'),
+      acquire:()=>navigator.mediaDevices.getUserMedia({audio:true}),
+      createRecorder:stream=>new MediaRecorder(stream,{mimeType:'audio/webm'}),
+      schedule:setTimeout,cancelTimer:clearTimeout,
+      setCancel:cancel=>{state.stopRecording=cancel;},
+      toVoice:chunks=>new File(chunks,'语音消息.webm',{type:'audio/webm'}),
+      send:sendMedia,
+    }),{class:'subtle'});
+    const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
+      mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
+      mediaPicker('发送文件','file'),record,mediaStatus,uploadStatuses) : null;
+    const submitText=createTextComposerSubmit({
+      submit,input,draft,info,isActive:()=>marker===state.epoch,login:mountLogin,
+      send:()=>sendTextDraft({
+        draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
+        nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
+        finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
+      }),
+    });
+    const form = el('form', { class: 'composer', onkeydown: event => {
+      if (!choices.hidden && event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        setMentionPicker(false, true);
+      }
+    }, onsubmit: submitText }, el('div', { class: 'composer-context' }, reply, selected, choices), mediaControls,
+      el('div', { class: 'composer-field' }, input, el('div', { class: 'composer-actions' }, direct||managed?null:toggle, submit)));
+    const heading = el('h1', { tabindex: '-1' }, thread ? '线程' : room.name);
+    const group=managed ? createManagedMemberPanel(managedUI,{
+      userId:state.session.user.id,roomId:room.id,active:()=>marker===state.epoch,onLeave:discardManagedRoom,
+    }) : null;
+    const memberPanel = group?.panel ?? el('div', { class: 'member-panel', hidden: '' });
+    const refreshMembers=createRoomMemberRefresh({
+      active:()=>marker===state.epoch,
+      load:()=>api(roomPath+'/members'),
+      publish:next=>{
+        mentionView.setMembers(next);
+        const ids=new Set(next.map(actor=>actor.id));
+        const alert = notice('alert');
+        const rows = el('div', { class: 'stack' }, ...next.filter(actor => actor.kind === 'human').map(actor => el('p', {}, `${actor.name} · 人类`)));
+        for (const actor of state.session.agents ?? []) {
+          const member = ids.has(actor.id);
+          rows.append(el('div', { class: 'row' }, el('span', {}, `${actor.name} · Agent · 所属人类：${state.session.user.name}`),
+            state.session.user.kind === 'human' && actor.enabled !== false ? button(member ? '移出群聊' : '加入群聊', async event => {
+              const control = event.currentTarget;
+              control.disabled = true;
+              try { await post(roomPath + '/members', { agentId: actor.id, member: !member }); await refreshMembers(); }
+              catch (error) { alert.textContent = error.message; }
+              finally { control.disabled = false; }
+            }) : null));
+        }
+        memberPanel.replaceChildren(el('h2', {}, '群成员'), rows, alert);
+      },
+      report:error=>memberPanel.replaceChildren(el('p', { role: 'alert' }, error.message), button('重试成员列表', () => refreshMembers())),
+    });
+    const memberButton = iconButton('成员', 'people', () => {
+      memberPanel.hidden = !memberPanel.hidden;
+      memberButton.setAttribute('aria-expanded', String(!memberPanel.hidden));
+      if (!memberPanel.hidden) {if(group) void group.open();else void refreshMembers();}
+      else group?.dismissConfirmation();
+    }, { class: 'icon-button', 'aria-expanded': 'false' });
+    const back = iconButton(modern?'返回会话列表':'返回群聊列表', 'arrow', () => { state.mobile = false; chat.dataset.mobile = 'rooms'; rooms.querySelector('[aria-current]')?.focus(); }, { class: 'mobile-back icon-button' });
+    const threadBack = thread ? iconButton('返回群聊', 'arrow', exitThread, { class: 'icon-button' }) : null;
+    const headingBox = el('div', { class: 'conversation-title' },
+      thread ? el('span', { class: 'overline' }, room.name) : null,
+      el('div', { class: 'conversation-heading' }, icon(thread ? 'thread' : direct?'chat':'hash'), heading));
+    const bar = el('header', { class: 'conversation-bar' },
+      el('div', { class: 'conversation-bar-inner' }, back, threadBack, headingBox,
+        el('div', { class: 'header-actions' }, direct?null:memberButton, iconButton('刷新', 'refresh', () => refresh(true), { class: 'icon-button' }))));
+    const conversation = el('article', { class: 'conversation' }, bar,
+      el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
+    chat.append(conversation);
+    state.finishVisibleSend = async (owner, cleared) => {
+      if (owner !== draft || marker !== state.epoch || !view.isCurrent()) return;
+      if (cleared) {
+        input.value = draft.body;
+        setMentionPicker(false);
+        paintMentions(); paintReply();
+      }
+      if (info.dataset.error === 'post') delete info.dataset.error;
+      info.textContent = '';
+      await refresh(true);
+    };
+    paintMentions(); paintReply();
+    refresh(true);
+    if(!direct&&!group) void refreshMembers();
+    state.refreshManagedGroup=group?.refresh;
+    state.tick = () => refresh();
+    state.sync = () => {void acknowledgeRead();return refresh(true,true);};
+  }
+  openRoom();
+}
+function roomSelect(rooms) {
+  const select = el('select', { required: '' });
+  for (const room of rooms) select.append(el('option', { value: room.id }, room.name));
+  if (state.roomId) select.value = state.roomId;
+  return select;
+}
+function expandable(title, form) { return el('details', {}, el('summary', {}, title), form); }
+function taskArtifacts(task, epoch) {
+  const path='/api/tasks/'+encodeURIComponent(task.id)+'/artifacts';
+  const list=el('div'), feedback=notice('alert');
+  const live=()=>epoch===state.epoch;
+  const model=createTaskArtifactModel({
+    load:async()=> (await api(path)).artifacts, send:payload=>post(path,payload), createId:requestId, isActive:live,
+  });
+  async function refresh() {
+    try {
+      const artifacts=await model.refresh();
+      if(!live()||!artifacts) return;
+      list.replaceChildren(listRows(artifacts, artifact=>el('div',{class:'row'},
+        el('a',{href:path+'/'+encodeURIComponent(artifact.id),download:''},artifact.name),
+        el('span',{class:'muted'},artifact.bytes+' B')), '暂无产物。'));
+    } catch(error) {
+      if(live()) list.replaceChildren(el('p',{role:'alert'},error.message),button('重试加载产物',refresh));
+    }
+  }
+  const details=el('details',{ontoggle:event=>{
+    if(event.currentTarget.open&&model.needsLoad()) void refresh();
+  }},
+    el('summary',{},'任务产物'),list);
+  const me=state.session.user;
+  if(me.kind==='human'||(me.id===task.assigneeId&&!['accepted','cancelled'].includes(task.status))){
+    const name=el('input',{required:'',maxlength:'120',placeholder:'review.txt / report.md'});
+    const kind=el('select',{},el('option',{value:'text'},'纯文本 (.txt)'),el('option',{value:'markdown'},'Markdown (.md)'));
+    const text=el('textarea',{required:'',maxlength:'24576'});
+    const submit=el('button',{type:'submit'},'添加产物');
+    const form=el('form',{class:'inline-form',onsubmit:async event=>{
+      event.preventDefault();
+      if(submit.disabled) return;
+      submit.disabled=true;
+      feedback.textContent='';
+      const draft=()=>({name:name.value,kind:kind.value,text:text.value});
+      try {
+        const receipt=await model.submit(draft(),draft);
+        if(!receipt||!live()) return;
+        if(receipt.reset) form.reset();
+        await refresh();
+      } catch(error) {
+        if(live()) feedback.textContent=error.message;
+      } finally { submit.disabled=false; }
+    }},field('文件名',name),field('文件类型',kind),field('产物正文',text),submit,feedback);
+    details.append(form);
+  }
+  return details;
+}
+async function tasksPage(target, epoch) {
+  const [{ tasks }, { rooms }] = await Promise.all([api('/api/tasks'), api('/api/rooms')]);
+  if (epoch !== state.epoch) return;
+  const page = pageFrame(target, '项目与任务', button('刷新', () => changePage('tasks')));
+  const box = notice('alert');
+  if (rooms.length && state.session.user.kind === 'human') {
+    const title = el('input', { required: '', maxlength: '160' });
+    const description = el('textarea', { maxlength: '3000' });
+    const room = roomSelect(rooms);
+    const assignee = el('select', {}, el('option', { value: '' }, '暂不指派'));
+    for (const actor of [state.session.user, ...(state.session.agents ?? []).filter(actor => actor.enabled)]) {
+      assignee.append(el('option', { value: actor.id }, actor.name));
+    }
+    const submit = el('button', { type: 'submit', class: 'primary' }, '创建任务');
+    const form = el('form', { class: 'inline-form', onsubmit: async event => {
+      event.preventDefault(); submit.disabled = true;
+      const payload = { title: title.value.trim(), description: description.value.trim(), roomId: room.value };
+      if (assignee.value) payload.assigneeId = assignee.value;
+      try { await post('/api/tasks', payload); if (state.epoch === epoch) await changePage('tasks'); }
+      catch (error) { box.textContent = error.message; }
+      finally { submit.disabled = false; }
+    } }, field('标题', title), field('目标', description), field('来源群聊', room), field('负责人', assignee), submit, box);
+    page.append(expandable('新建任务', form));
+  }
+  const actorNames = new Map([state.session.user, ...(state.session.agents ?? [])].map(actor => [actor.id, actor.name]));
+  const transitions = { open: ['in_progress', 'blocked', 'cancelled'], in_progress: ['review_requested', 'blocked', 'cancelled'],
+    blocked: ['in_progress', 'cancelled'], review_requested: ['accepted', 'in_progress', 'cancelled'] };
+  const labels = { in_progress: '标记处理中', blocked: '标记受阻', cancelled: '取消任务', review_requested: '请求验收', accepted: '验收通过' };
+  page.append(listRows(tasks, task => {
+    const feedback = notice('alert');
+    const actions = el('div', { class: 'row task-actions' });
+    const options = Number.isInteger(task.version) ? transitions[task.status] ?? [] : [];
+    if (state.session.user.kind === 'human') for (const status of options) actions.append(button(labels[status], async () => {
+      for (const control of actions.children) control.disabled = true;
+      try {
+        await api('/api/tasks/' + encodeURIComponent(task.id), { method: 'PATCH', data: { status, expectedVersion: task.version } });
+        if (state.epoch === epoch) await changePage('tasks');
+      } catch (error) {
+        feedback.textContent = error.status === 409 ? '状态已更新，请刷新任务后重试。' : error.message;
+      } finally { for (const control of actions.children) control.disabled = false; }
+    }, { class: status === 'cancelled' ? 'task-cancel' : status === options[0] ? 'primary' : 'task-secondary' }));
+    return el('div', { class: 'stack' },
+      el('div', { class: 'row' }, el('h2', {}, task.title), el('span', { class: 'badge' }, stateLabel(task.status))),
+      task.description ? el('p', { class: 'body' }, task.description) : null,
+      el('p', { class: 'muted' }, [rooms.find(room => room.id === task.roomId)?.name ?? '', actorNames.get(task.assigneeId) ?? '未指派', humanTime(task.createdAt)].filter(Boolean).join(' · ')),
+      task.dependencyIds?.length ? el('p', { class: 'muted' }, '依赖：' + task.dependencyIds.map(id => tasks.find(item => item.id === id)?.title ?? id).join('、')) : null,
+      actions, feedback, taskArtifacts(task,epoch));
+  }, '暂无任务。'));
+}
+async function agentsPage(target, epoch) {
+  const owner = state.session.user.kind === 'human';
+  const devices = createHostListModel([]);
+  const isCurrent = () => state.epoch === epoch;
+  const fetchHosts = async () => (await api('/api/hosts')).hosts;
+  const initialHosts = owner
+    ? devices.refresh(fetchHosts, isCurrent).then(known => ({known, error: null}), error => {
+      if (error.status === 401) throw error;
+      return {known: false, error};
+    })
+    : {known: false, error: null};
+  const [agentsResult, inventory] = await Promise.all([api('/api/agents'), initialHosts]);
+  if (!isCurrent()) return;
+  const agents = agentsResult.agents;
+  let inventoryKnown = inventory.known;
+  state.session.agents = agents;
+  const page = pageFrame(target, 'Agent 与设备');
+  const agentList = el('div');
+  const hostList = el('div', { hidden: '' });
+  const agentsTab = button('Agent', () => open(false), { 'aria-pressed': 'true' });
+  const hostsTab = button('设备', () => open(true), { 'aria-pressed': 'false' });
+  const clearDeviceSecret = () => {
+    hostList.querySelector('.device-secret')?.replaceChildren();
+  };
+  function open(device) {
+    if (!device) clearDeviceSecret();
+    agentList.hidden = device; hostList.hidden = !device;
+    agentsTab.setAttribute('aria-pressed', String(!device)); hostsTab.setAttribute('aria-pressed', String(device));
+  }
+  page.append(el('div', { class: 'row', 'aria-label': '选择 Agent 或设备' }, agentsTab, hostsTab), agentList, hostList);
+  const name = el('input', { required: '', maxlength: '80' });
+  const alert = notice('alert');
+  const submit = el('button', { type: 'submit', class: 'primary' }, '创建 Agent');
+  const key = el('div', { hidden: '' });
+  const register = el('form', { class: 'inline-form', onsubmit: async event => {
+    event.preventDefault(); submit.disabled = true; alert.textContent = ''; key.hidden = true;
+    try {
+      const output = await post('/api/agents', { name: name.value.trim() });
+      if (state.epoch !== epoch) return;
+      agents.push(output.agent); name.value = ''; paintAgents();
+      if (output.token) {
+        key.replaceChildren(el('p', {}, '接入密钥仅在此显示；请保存在该 Agent 的执行环境，不要粘贴到群聊。'),
+          el('code', { class: 'secret' }, output.token), button('隐藏密钥', () => { key.replaceChildren(); key.hidden = true; }));
+        key.hidden = false;
+      }
+    } catch (error) { alert.textContent = error.message; }
+    finally { submit.disabled = false; }
+  } }, field('显示名称', name), submit, alert, key);
+  const mutable = el('div');
+  function paintAgents() {
+    mutable.replaceChildren(listRows(agents, (actor) => {
+      const info = notice('alert');
+      const toggle = button(actor.enabled ? '停用' : '启用', async () => {
+        toggle.disabled = true;
+        try {
+          const result = await post('/api/agents/' + encodeURIComponent(actor.id) + '/enabled', { enabled: !actor.enabled });
+          Object.assign(actor, result.agent);
+          if (state.epoch === epoch) paintAgents();
+        } catch (error) { info.textContent = error.message; }
+        finally { toggle.disabled = false; }
+      });
+      return el('div', { class: 'stack' },
+        el('div', { class: 'row' }, el('h2', {}, actor.name), el('span', { class: 'badge' }, actor.enabled ? '已启用身份' : '已停用身份'), toggle),
+        el('p', { class: 'muted' }, '所属人类：' + (actor.ownerId === state.session.user.id ? state.session.user.name : actor.ownerId ?? '未返回')),
+        info);
+    }, '暂无 Agent 身份。'));
+  }
+  agentList.append(expandable('添加 Agent', register), mutable); paintAgents();
+  if (!owner) {
+    hostList.append(el('p', { class: 'empty' }, '只有所属账户可以管理设备。'));
+    return;
+  }
+  const hostRows = el('div');
+  const listError = notice('alert');
+  if (inventory.error) listError.textContent = inventory.error.message;
+  const openDetails = new Set();
+  const checkRequests = createDeviceCheckRequests(requestId);
+  const busyHosts = new Set();
+  const hostName = el('input', { required: '', maxlength: '100' });
+  const hostError = notice('alert');
+  const hostKey = el('div', { class: 'device-secret' });
+  const hostSubmit = el('button', { type: 'submit', class: 'primary' }, '登记设备');
+  const hostRegister = el('form', { class: 'inline-form', onsubmit: async event => {
+    event.preventDefault();
+    hostSubmit.disabled = true;
+    hostError.textContent = '';
+    clearDeviceSecret();
+    try {
+      const output = await post('/api/hosts', { name: hostName.value.trim() });
+      if (state.epoch !== epoch) return;
+      devices.add(output.host);
+      hostName.value = '';
+      paintHosts();
+      if (!hostList.hidden) hostKey.replaceChildren(el('p', {}, '密钥只显示一次，请在设备上安全保存。未连接之前，登记不代表设备在线。'),
+        el('code', { class: 'secret' }, output.token), button('忘记此密钥', clearDeviceSecret));
+    } catch (error) { hostError.textContent = error.message; }
+    finally { hostSubmit.disabled = false; }
+  } }, field('设备名称', hostName), hostSubmit, hostError, hostKey);
+  const hostRegisterBox = expandable('登记新设备', hostRegister);
+  hostRegisterBox.addEventListener('toggle', () => { if (!hostRegisterBox.open) clearDeviceSecret(); });
+  async function reloadHosts() {
+    try {
+      const applied = await devices.refresh(fetchHosts, isCurrent);
+      if (applied) {
+        inventoryKnown = true;
+        paintHosts();
+        listError.textContent = '';
+      }
+    } catch (error) { listError.textContent = error.message; }
+  }
+  const refreshDevices = button('刷新设备', async () => {
+    refreshDevices.disabled = true;
+    try { await reloadHosts(); } finally { refreshDevices.disabled = false; }
+  });
+  let hostRowGeneration = 0;
+  function paintHosts() {
+    const render = ++hostRowGeneration;
+    const items = devices.list();
+    if (!inventoryKnown && !items.length) {
+      hostRows.replaceChildren();
+      return;
+    }
+    hostRows.replaceChildren(listRows(items, host => {
+      const path = '/api/hosts/' + encodeURIComponent(host.id);
+      const panel = el('div', { class: 'stack' });
+      const checkRows = el('div');
+      const historyError = notice('status');
+      const info = notice('status');
+      const controls = el('div', { class: 'row' });
+      const history = createDeviceCheckHistoryLoader(host.id);
+      const current = () => details.open && hostRowGeneration === render && state.epoch === epoch;
+      async function showChecks() {
+        try {
+          const checks = await history.refresh(() => api(path + '/status-checks'), current);
+          if (!checks || !current()) return;
+          checkRows.replaceChildren(listRows(checks, check => {
+            const result = check.status === 'completed' && check.result;
+            return el('div', { class: 'stack' },
+              el('div', { class: 'row' }, el('span', { class: 'badge' }, checkStatus(check.status)), el('time', {}, humanTime(check.createdAt))),
+              result ? el('p', { class: 'muted' }, `系统：${result.platform} · Connector：${result.connectorVersion}`) : null);
+          }, '暂无状态检查。'));
+          historyError.textContent = '';
+        } catch (error) {
+          if (current()) historyError.textContent = `无法读取状态检查：${error.message}`;
+        }
+      }
+      const details = expandable('连接详情', panel);
+      details.open = openDetails.has(host.id);
+      details.addEventListener('toggle', async () => {
+        if (hostRowGeneration !== render) return;
+        if (!details.open) {
+          openDetails.delete(host.id);
+          history.invalidate();
+          return;
+        }
+        openDetails.add(host.id);
+        await showChecks();
+      });
+      const request = button('请求只读检查', async () => {
+        if (busyHosts.has(host.id)) return;
+        busyHosts.add(host.id);
+        request.disabled = true;
+        info.textContent = '';
+        try {
+          const check = await checkRequests.submit(host.id, clientRequestId => post(path + '/status-checks', { clientRequestId }));
+          info.textContent = checkStatus(check.status);
+          await showChecks();
+        } catch (error) {
+          info.textContent = `未确认创建检查：${error.message}`;
+        } finally { busyHosts.delete(host.id); request.disabled = false; }
+      });
+      if (mayRequestCheck(host.status)) controls.append(request);
+      controls.append(button('刷新回执', () => showChecks()));
+      if (host.status !== 'revoked') {
+        const confirmBox = el('div', { class: 'row', hidden: '' });
+        const revoke = button('撤销设备', () => { confirmBox.hidden = false; confirmed.focus(); });
+        const confirmed = button('确认撤销', async () => {
+          if (busyHosts.has(host.id)) return;
+          busyHosts.add(host.id);
+          confirmed.disabled = true;
+          try {
+            const { host: updated } = await post(path + '/revoke', {});
+            devices.replace(updated);
+            if (state.epoch === epoch) paintHosts();
+          } catch (error) { info.textContent = error.message; }
+          finally { busyHosts.delete(host.id); confirmed.disabled = false; }
+        });
+        confirmBox.append(el('span', {}, '撤销此设备密钥后，它将无法继续连接。'), confirmed,
+          button('返回', () => { confirmBox.hidden = true; revoke.focus(); }, { class: 'subtle' }));
+        controls.append(revoke);
+        panel.append(controls, confirmBox);
+      } else panel.append(controls);
+      panel.append(info, historyError, checkRows);
+      if (details.open) showChecks();
+      return el('div', { class: 'stack' },
+        el('div', { class: 'row' }, el('h2', {}, host.name ?? host.id), el('span', { class: 'badge' }, hostStatus(host.status))),
+        host.lastSeenAt ? el('p', { class: 'muted' }, '最近连接：' + humanTime(host.lastSeenAt)) : null, details);
+    }, '暂无已登记设备。'));
+  }
+  hostList.append(el('div', { class: 'row' }, refreshDevices), listError, hostRegisterBox, hostRows);
+  paintHosts();
+}
+async function decisionsPage(target, epoch) {
+  const [{ decisions }, { rooms }] = await Promise.all([api('/api/decisions'), api('/api/rooms')]);
+  if (epoch !== state.epoch) return;
+  const page = pageFrame(target, '待处理', button('刷新', () => changePage('decisions')));
+  if (rooms.length) {
+    const room = roomSelect(rooms);
+    const question = el('input', { required: '', maxlength: '200' });
+    const options = el('textarea', { required: '', placeholder: '每行一个选项', maxlength: '700' });
+    const submit = el('button', { type: 'submit', class: 'primary' }, '创建事项');
+    const info = notice('alert');
+    const form = el('form', { class: 'inline-form', onsubmit: async event => {
+      event.preventDefault(); submit.disabled = true;
+      try {
+        const choices = [...new Set(options.value.split('\n').map(s => s.trim()).filter(Boolean))];
+        if (choices.length < 2) throw new Error('请输入至少两个不同选项。');
+        await post('/api/decisions', { roomId: room.value, question: question.value.trim(), options: choices });
+        if (state.epoch === epoch) await changePage('decisions');
+      } catch (error) { info.textContent = error.message; }
+      finally { submit.disabled = false; }
+    } }, field('来源群聊', room), field('问题', question), field('可选答案', options), submit, info);
+    page.append(expandable('新建决定事项', form));
+  }
+  page.append(listRows(decisions, decision => {
+    const inline = notice('alert');
+    const actions = el('div', { class: 'row' });
+    if (['open', 'pending'].includes(decision.status)) {
+      for (const choice of decision.options ?? []) actions.append(button(String(choice), async () => {
+        for (const item of actions.children) item.disabled = true;
+        try {
+          await post('/api/decisions/' + encodeURIComponent(decision.id) + '/resolve', { response: choice });
+          if (state.epoch === epoch) await changePage('decisions');
+        } catch (error) { inline.textContent = error.message; }
+        finally { for (const item of actions.children) item.disabled = false; }
+      }));
+    }
+    return el('div', { class: 'stack' },
+      el('div', { class: 'row' }, el('h2', {}, decision.question), el('span', { class: 'badge' }, stateLabel(decision.status))),
+      decision.response != null ? el('p', {}, '已选：' + decision.response) : null,
+      el('p', { class: 'muted' }, (rooms.find(room => room.id === decision.roomId)?.name ?? '') + (decision.taskRef ? ' · 关联任务 ' + decision.taskRef : '')),
+      actions, inline);
+  }, '暂无决定事项。'));
+}
+function settingsPage(target) {
+  const info = notice('alert');
+  const page = pageFrame(target, '设置');
+  const choice = el('select', { onchange: () => theme.set(choice.value) },
+    ...[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([value, label]) => el('option', { value }, label)));
+  choice.value = theme.get();
+  page.append(el('div', { class: 'inline-form' },
+    el('h2', {}, '当前账户'), el('p', {}, state.session.user.name),
+    field('本设备主题', choice),
+    button('退出登录', async () => {
+      try { await post('/api/logout', {}); mountLogin(); }
+      catch (error) { info.textContent = error.message; }
+    }), info));
+  if(state.session.imRealtime&&state.session.user.id==='owner') {
+    const panel=el('div',{class:'inline-form',hidden:''});
+    const invite=button('添加真人成员',()=>{panel.hidden=!panel.hidden;if(!panel.hidden) name.focus();});
+    const name=el('input',{required:'',maxlength:'80'});
+    const feedback=notice('status');
+    const send=el('button',{type:'submit',class:'primary'},'生成成员密钥');
+    panel.append(el('form',{onsubmit:async event=>{
+      event.preventDefault();
+      if(send.disabled) return;
+      send.disabled=true;
+      feedback.replaceChildren();
+      try {
+        const token=await createHumanInvite(name.value);
+        if(token===null) return;
+        name.value='';
+        feedback.replaceChildren(el('p',{},'仅在此显示，请通过可信渠道交给成员。'),
+          el('code',{'data-testid':'human-invitation',class:'secret'},token),
+          button('隐藏成员密钥',()=>feedback.replaceChildren()));
+      } catch(error) {feedback.textContent=error.message;}
+      finally {send.disabled=false;}
+    }},field('真人显示名称',name),send),feedback);
+    page.append(invite,panel);
+  }
+}
+const { poll, returnToChat } = createChatActivity(state, {
+  visibility: () => document.visibilityState,
+  hasFocus: () => document.hasFocus(),
+});
+globalThis.setInterval(poll, 5000);
+document.addEventListener('visibilitychange', returnToChat);
+document.defaultView?.addEventListener('focus', returnToChat);
+bootstrap();

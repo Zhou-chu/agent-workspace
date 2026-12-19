@@ -75,7 +75,8 @@ async function responseData(res) {
       if(done) break;
       bytes+=value.byteLength;
       if(bytes>maxReply){
-        await reader.cancel();
+        // The reply limit is already known; transport cleanup cannot hold the call open.
+        void reader.cancel().catch(()=>{});
         throw new ChatError('Workspace response exceeds the bridge limit.');
       }
       text+=decoder.decode(value,{stream:true});
@@ -140,7 +141,7 @@ export function createChatBridge({baseUrl,token,consumerId,fetchImpl=globalThis.
           headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body,
         });
         if(!res.ok || (res.url && new URL(res.url).origin!==origin)) {
-          await res.body?.cancel();
+          void res.body?.cancel().catch(()=>{});
           throw new ChatError('Workspace rejected the '+(decision?'decision request':'chat operation')+' (HTTP '+res.status+').');
         }
         const value=await responseData(res);
