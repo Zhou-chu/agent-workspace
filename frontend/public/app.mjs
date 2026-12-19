@@ -1,6 +1,6 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
@@ -675,32 +675,21 @@ async function chatPage(target, epoch) {
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
       mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
       mediaPicker('发送文件','file'),record,mediaStatus,uploadStatuses) : null;
+    const submitText=createTextComposerSubmit({
+      submit,input,draft,info,isActive:()=>marker===state.epoch,login:mountLogin,
+      send:()=>sendTextDraft({
+        draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
+        nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
+        finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
+      }),
+    });
     const form = el('form', { class: 'composer', onkeydown: event => {
       if (!choices.hidden && event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();
         event.stopPropagation();
         setMentionPicker(false, true);
       }
-    }, onsubmit: async event => {
-      event.preventDefault();
-      if (submit.disabled || marker !== state.epoch) return;
-      draft.body = input.value;
-      if (!draft.body.trim()) { info.textContent = '请输入消息'; return; }
-      submit.disabled = true;
-      try {
-        await sendTextDraft({
-          draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
-          nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
-          finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
-        });
-      } catch (error) {
-        if (marker === state.epoch) {
-          if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
-          info.dataset.error = 'post';
-          info.textContent = `未确认发送：${error.message}。保持内容不变重试不会重复创建消息。`;
-        }
-      } finally { submit.disabled = false; }
-    } }, el('div', { class: 'composer-context' }, reply, selected, choices), mediaControls,
+    }, onsubmit: submitText }, el('div', { class: 'composer-context' }, reply, selected, choices), mediaControls,
       el('div', { class: 'composer-field' }, input, el('div', { class: 'composer-actions' }, direct||managed?null:toggle, submit)));
     const heading = el('h1', { tabindex: '-1' }, thread ? '线程' : room.name);
     const group=managed ? createManagedMemberPanel(managedUI,{

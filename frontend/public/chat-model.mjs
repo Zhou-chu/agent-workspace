@@ -85,6 +85,25 @@ export function completeDraftSend(draft, receipt, defaultReplyTo) {
 }
 
 // A response for an older message in this same room cannot complete the draft.
+export function createTextComposerSubmit({submit,input,draft,info,isActive,send,login}){
+  return async event=>{
+    event.preventDefault();
+    if(submit.disabled||!isActive()) return;
+    draft.body=input.value;
+    if(!draft.body.trim()){info.textContent='请输入消息';return;}
+    submit.disabled=true;
+    try {
+      await send();
+    } catch(error) {
+      if(isActive()){
+        if(error.status===401) return login('登录已失效，请重新登录。');
+        info.dataset.error='post';
+        info.textContent=`未确认发送：${error.message}。保持内容不变重试不会重复创建消息。`;
+      }
+    } finally {submit.disabled=false;}
+  };
+}
+
 export async function sendTextDraft({draft,roomId,authorId,defaultReplyTo,nextRequestId,post,isCurrent,finish}) {
   const {payload,receipt}=beginDraftSend(draft,nextRequestId);
   const response=await post(payload);
