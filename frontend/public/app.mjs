@@ -1,7 +1,8 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, timelineMessage, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
+import { createChatFeedView } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
 import { createChatContactsPanel } from './chat-contacts-view.mjs';
 import { createChatGroupForm } from './chat-group-form.mjs';
@@ -274,7 +275,6 @@ async function chatPage(target, epoch) {
     const roomPath = '/api/rooms/' + encodeURIComponent(state.roomId ?? '');
     const path = roomPath + '/messages';
     const view = roomViews.open(state.roomId, thread?.id ?? null);
-    let restoreScroll = true;
     const {draft} = view;
     state.items = [];
     state.cursor = null;
@@ -287,7 +287,7 @@ async function chatPage(target, epoch) {
     const info = notice('status');
     const feed = el('ol', { class: 'feed', 'aria-label': direct?'私聊消息':'群聊消息', tabindex: '0', onscroll: () => {
       void acknowledgeRead();
-      if (!restoreScroll) {
+      if (!feedView.restoringScroll()) {
         view.saveScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16 ? null : feed.scrollTop);
       }
     } });
@@ -330,35 +330,10 @@ async function chatPage(target, epoch) {
         }),
       });
     }
-    function paintFeed() {
-      const closeToBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 130;
-      const before = feed.scrollTop;
-      const activeControl = feed.contains(document.activeElement) ? document.activeElement : null;
-      const focusedMessage = activeControl?.closest('[data-message]')?.dataset.message;
-      const focusedAction = activeControl?.getAttribute('aria-label');
-      const items = document.createDocumentFragment();
-      for (const {message, presentation, day} of messageFeedRows(state.items)) {
-        if (day) items.append(el('li', { class: 'day-divider' }, el('span', {}, day)));
-        items.append(messageNode(message, presentation));
-      }
-      feed.replaceChildren(items);
-      if (!state.items.length) {
-        const empty = emptyChatPresentation({thread, direct, managed});
-        feed.append(el('li', { class: 'chat-empty' },
-          el('div', { class: 'empty-icon', 'aria-hidden': 'true' }, icon(empty.glyph)),
-          el('h2', {}, empty.title), el('p', {}, empty.hint)));
-      }
-      if (state.hasMore) feed.append(el('li', { class: 'load-more' }, button('加载更多消息', () => refresh(true))));
-      if (focusedMessage && focusedAction) {
-        const replacement = [...feed.querySelectorAll('[data-message]')].find(node => node.dataset.message === focusedMessage);
-        [...(replacement?.querySelectorAll('button') ?? [])].find(node => node.getAttribute('aria-label') === focusedAction)?.focus({ preventScroll: true });
-      }
-      feed.scrollTop = chatFeedScrollTop({
-        initial:restoreScroll,saved:restoreScroll?view.scroll():undefined,before,
-        nearEnd:closeToBottom,newHeight:feed.scrollHeight,
-      });
-      restoreScroll = false;
-    }
+    const feedView=createChatFeedView({
+      document,feed,el,button,icon,thread,direct,managed,readScroll:()=>view.scroll(),
+      loadMore:()=>refresh(true),renderMessage:messageNode,
+    });
     let renderedCursor=null, renderedCount=0;
     const acknowledgeRead=createReadAcknowledger({
       visibleCursor:()=>visibleReadCursor({
@@ -389,7 +364,7 @@ async function chatPage(target, epoch) {
           active:()=>marker===state.epoch,threadId:thread?.id,catchUp,fromStart,
         });
         if(!batch||marker!==state.epoch) return;
-        if(applyHistoryBatch(state,batch,renderedCursor)) paintFeed();
+        if(applyHistoryBatch(state,batch,renderedCursor)) feedView.paint(state.items,state.hasMore);
         markRendered();
         if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
           info.textContent='';

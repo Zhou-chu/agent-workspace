@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-contacts-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','api-client.mjs','workspace-navigation.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','api-client.mjs','workspace-navigation.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -189,10 +189,12 @@ test('manual load-more rejects a backwards page and retries from the last good c
     const error=page.getByText('消息未刷新：会话分页未能继续，请重试。',{exact:true});
     await expect(error).toBeVisible({timeout:3000});
     await expect(page.getByText(stale.body,{exact:true})).toHaveCount(0);
-    await loadMore.click();
+    await loadMore.focus();
+    await loadMore.press('Enter');
     await expect(page.getByText(recovered.body,{exact:true})).toBeVisible();
     await expect(error).toHaveCount(0);
     await expect(loadMore).toHaveCount(0);
+    await expect(page.getByRole('list',{name:'群聊消息'})).toBeFocused();
     expect(requested).toEqual(['7','8','8']);
   });
 });
