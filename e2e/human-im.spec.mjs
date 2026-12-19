@@ -551,6 +551,13 @@ for (const removalView of ['live','after mobile reconnect','while settings is op
       await expect(transfer).toBeFocused();
       await expect(person(alice,'Alice').getByText('群主',{exact:true})).toBeVisible();
       await transfer.press('Enter');
+      await expect(cancel).toBeFocused();
+      await button(alice,'成员').click();
+      await expect(cancel).toBeHidden();
+      await openMembers(alice);
+      await expect(cancel).toHaveCount(0);
+      await transfer.focus();
+      await transfer.press('Enter');
       await button(alice,'确认转让').click();
       await expect(person(bob,'Bob').getByText('群主',{exact:true})).toBeVisible();
       await expect(person(alice,'Alice').getByText('成员',{exact:true})).toBeVisible();

@@ -495,6 +495,7 @@ async function chatPage(target, epoch) {
       memberPanel.hidden = !memberPanel.hidden;
       memberButton.setAttribute('aria-expanded', String(!memberPanel.hidden));
       if (!memberPanel.hidden) {if(group) void group.open();else void refreshMembers();}
+      else group?.dismissConfirmation();
     }, { class: 'icon-button', 'aria-expanded': 'false' });
     const back = iconButton(modern?'返回会话列表':'返回群聊列表', 'arrow', () => { state.mobile = false; chat.dataset.mobile = 'rooms'; rooms.querySelector('[aria-current]')?.focus(); }, { class: 'mobile-back icon-button' });
     const threadBack = thread ? iconButton('返回群聊', 'arrow', exitThread, { class: 'icon-button' }) : null;

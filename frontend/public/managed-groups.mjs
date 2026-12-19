@@ -449,5 +449,9 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
     paint();
     return refresh();
   }
-  return {panel,open,refresh};
+  function dismissConfirmation() {
+    // A hidden member panel must not retain an unconfirmed destructive action.
+    pendingConfirmation=undefined;
+  }
+  return {panel,open,refresh,dismissConfirmation};
 }
