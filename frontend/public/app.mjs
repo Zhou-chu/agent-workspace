@@ -2,7 +2,7 @@ import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
-import { createTaskArtifactModel } from './task-artifact-model.mjs';
+import { renderTaskArtifacts } from './task-artifact-view.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, timelineMessage, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView } from './chat-feed-view.mjs';
@@ -467,53 +467,6 @@ function roomSelect(rooms) {
   return select;
 }
 function expandable(title, form) { return el('details', {}, el('summary', {}, title), form); }
-function taskArtifacts(task, epoch) {
-  const path='/api/tasks/'+encodeURIComponent(task.id)+'/artifacts';
-  const list=el('div'), feedback=notice('alert');
-  const live=()=>epoch===state.epoch;
-  const model=createTaskArtifactModel({
-    load:async()=> (await api(path)).artifacts, send:payload=>post(path,payload), createId:requestId, isActive:live,
-  });
-  async function refresh() {
-    try {
-      const artifacts=await model.refresh();
-      if(!live()||!artifacts) return;
-      list.replaceChildren(listRows(artifacts, artifact=>el('div',{class:'row'},
-        el('a',{href:path+'/'+encodeURIComponent(artifact.id),download:''},artifact.name),
-        el('span',{class:'muted'},artifact.bytes+' B')), '暂无产物。'));
-    } catch(error) {
-      if(live()) list.replaceChildren(el('p',{role:'alert'},error.message),button('重试加载产物',refresh));
-    }
-  }
-  const details=el('details',{ontoggle:event=>{
-    if(event.currentTarget.open&&model.needsLoad()) void refresh();
-  }},
-    el('summary',{},'任务产物'),list);
-  const me=state.session.user;
-  if(me.kind==='human'||(me.id===task.assigneeId&&!['accepted','cancelled'].includes(task.status))){
-    const name=el('input',{required:'',maxlength:'120',placeholder:'review.txt / report.md'});
-    const kind=el('select',{},el('option',{value:'text'},'纯文本 (.txt)'),el('option',{value:'markdown'},'Markdown (.md)'));
-    const text=el('textarea',{required:'',maxlength:'24576'});
-    const submit=el('button',{type:'submit'},'添加产物');
-    const form=el('form',{class:'inline-form',onsubmit:async event=>{
-      event.preventDefault();
-      if(submit.disabled) return;
-      submit.disabled=true;
-      feedback.textContent='';
-      const draft=()=>({name:name.value,kind:kind.value,text:text.value});
-      try {
-        const receipt=await model.submit(draft(),draft);
-        if(!receipt||!live()) return;
-        if(receipt.reset) form.reset();
-        await refresh();
-      } catch(error) {
-        if(live()) feedback.textContent=error.message;
-      } finally { submit.disabled=false; }
-    }},field('文件名',name),field('文件类型',kind),field('产物正文',text),submit,feedback);
-    details.append(form);
-  }
-  return details;
-}
 async function tasksPage(target, epoch) {
   const [{ tasks }, { rooms }] = await Promise.all([api('/api/tasks'), api('/api/rooms')]);
   if (epoch !== state.epoch) return;
@@ -560,7 +513,7 @@ async function tasksPage(target, epoch) {
       task.description ? el('p', { class: 'body' }, task.description) : null,
       el('p', { class: 'muted' }, [rooms.find(room => room.id === task.roomId)?.name ?? '', actorNames.get(task.assigneeId) ?? '未指派', humanTime(task.createdAt)].filter(Boolean).join(' · ')),
       task.dependencyIds?.length ? el('p', { class: 'muted' }, '依赖：' + task.dependencyIds.map(id => tasks.find(item => item.id === id)?.title ?? id).join('、')) : null,
-      actions, feedback, taskArtifacts(task,epoch));
+      actions, feedback, renderTaskArtifacts(task,{el,button,field,notice,listRows,api,post,requestId,me:state.session.user,live:()=>state.epoch===epoch}));
   }, '暂无任务。'));
 }
 async function agentsPage(target, epoch) {

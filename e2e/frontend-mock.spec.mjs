@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -258,5 +258,37 @@ test('failed contact list refresh preserves cached friends and keyboard retry re
     await expect(query).toHaveValue('保留输入');
     await expect(panel.getByText('Current friend')).toBeVisible();
     expect(requests).toBe(3);
+  });
+});
+
+test('task artifact refresh keeps downloadable receipts and retries without resubmitting',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    const id='fixture-task', path='/api/tasks/'+id+'/artifacts';
+    const old={id:'old',name:'old.md',bytes:12}, fresh={id:'new',name:'new.md',bytes:24};
+    let reads=0, writes=0;
+    await page.route('**/api/tasks',route=>route.fulfill({json:{tasks:[{
+      id,title:'验收任务',status:'open',version:0,roomId:'general',createdAt:'2026-12-01T00:00:00Z',
+    }]}}));
+    await page.route('**'+path,route=>{
+      if(route.request().method()==='POST') {writes++;return route.fulfill({status:201,json:{artifact:fresh}});}
+      if(++reads===2) return route.fulfill({status:503,json:{error:'服务暂未恢复'}});
+      return route.fulfill({json:{artifacts:reads===1?[old]:[old,fresh]}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'项目任务',exact:true}).click();
+    await page.getByText('任务产物',{exact:true}).click();
+    const oldLink=page.getByRole('link',{name:'old.md'});
+    await expect(oldLink).toHaveAttribute('href',path+'/old');
+    await page.getByLabel('文件名').fill('new.md');
+    await page.getByLabel('产物正文').fill('验收说明');
+    await page.getByRole('button',{name:'添加产物'}).click();
+    const retry=page.getByRole('button',{name:'重试加载产物'});
+    await expect(retry).toBeVisible();
+    await expect(oldLink).toBeVisible();
+    await retry.press('Enter');
+    const newLink=page.getByRole('link',{name:'new.md'});
+    await expect(newLink).toHaveAttribute('href',path+'/new');
+    await expect(oldLink).toBeFocused();
+    expect(writes).toBe(1);
   });
 });
