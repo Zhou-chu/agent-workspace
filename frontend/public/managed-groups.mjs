@@ -305,6 +305,7 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
       button(confirmation[pending.action],event=>execute(event.currentTarget,pending.run,'已更新群成员。',()=>{
         pendingConfirmation=undefined;
         if(pending.action==='leave') onLeave(roomId);
+        else paint();
       }),{class:'primary','data-group-confirm':''}),
       button('取消',()=>{
         pendingConfirmation=undefined;

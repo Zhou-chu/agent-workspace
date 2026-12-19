@@ -70,6 +70,7 @@
   "test/im-message-http-unit.test.mjs": "unit",
   "test/im-realtime-unit.test.mjs": "unit",
   "test/im-realtime.test.mjs": "integration",
+  "test/managed-group-view-unit.test.mjs": "unit",
   "test/mcp-chat-client-unit.test.mjs": "unit",
   "test/mcp-chat.test.mjs": "integration",
   "test/message-policy-unit.test.mjs": "unit",
