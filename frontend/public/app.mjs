@@ -1,3 +1,4 @@
+import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
@@ -806,42 +807,13 @@ async function decisionsPage(target, epoch) {
       actions, inline);
   }, '暂无决定事项。'));
 }
-function settingsPage(target) {
-  const info = notice('alert');
-  const page = pageFrame(target, '设置');
-  const choice = el('select', { onchange: () => theme.set(choice.value) },
-    ...[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([value, label]) => el('option', { value }, label)));
-  choice.value = theme.get();
-  page.append(el('div', { class: 'inline-form' },
-    el('h2', {}, '当前账户'), el('p', {}, state.session.user.name),
-    field('本设备主题', choice),
-    button('退出登录', async () => {
-      try { await post('/api/logout', {}); mountLogin(); }
-      catch (error) { info.textContent = error.message; }
-    }), info));
-  if(state.session.imRealtime&&state.session.user.id==='owner') {
-    const panel=el('div',{class:'inline-form',hidden:''});
-    const invite=button('添加真人成员',()=>{panel.hidden=!panel.hidden;if(!panel.hidden) name.focus();});
-    const name=el('input',{required:'',maxlength:'80'});
-    const feedback=notice('status');
-    const send=el('button',{type:'submit',class:'primary'},'生成成员密钥');
-    panel.append(el('form',{onsubmit:async event=>{
-      event.preventDefault();
-      if(send.disabled) return;
-      send.disabled=true;
-      feedback.replaceChildren();
-      try {
-        const token=await createHumanInvite(name.value);
-        if(token===null) return;
-        name.value='';
-        feedback.replaceChildren(el('p',{},'仅在此显示，请通过可信渠道交给成员。'),
-          el('code',{'data-testid':'human-invitation',class:'secret'},token),
-          button('隐藏成员密钥',()=>feedback.replaceChildren()));
-      } catch(error) {feedback.textContent=error.message;}
-      finally {send.disabled=false;}
-    }},field('真人显示名称',name),send),feedback);
-    page.append(invite,panel);
-  }
+function settingsPage(target,epoch) {
+  const session=state.session;
+  renderWorkspaceSettings(target,{
+    el,button,field,notice,pageFrame,session,theme,active:()=>state.epoch===epoch,
+    sessionCurrent:()=>state.session===session,signOut:()=>post('/api/logout',{}),
+    showLogin:mountLogin,inviteHuman:createHumanInvite,
+  });
 }
 const { poll, returnToChat } = createChatActivity(state, {
   visibility: () => document.visibilityState,
