@@ -56,6 +56,7 @@
   "test/im-group-http.test.mjs": "unit",
   "test/im-group-http-unit.test.mjs": "unit",
   "test/im-groups-unit.test.mjs": "unit",
+  "test/im-message-http-unit.test.mjs": "unit",
   "test/im-realtime-unit.test.mjs": "unit",
   "test/im-realtime.test.mjs": "integration",
   "test/mcp-chat-client-unit.test.mjs": "unit",

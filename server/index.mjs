@@ -75,6 +75,32 @@ export async function handleContactRequest({req,res,method,path,url,actor,contac
   reject(404,'Route not found');
 }
 
+export function matchMessageRequest(method,path,modern) {
+  const match=/^\/api\/rooms\/([0-9a-z-]{1,80})\/(messages|read)$/i.exec(path);
+  if(!match) return null;
+  const [,roomId,resource]=match;
+  if(resource.toLowerCase()==='read') return modern&&method==='POST'?{kind:'read',roomId}:null;
+  if(method==='GET') return {kind:'list',roomId};
+  return method==='POST'?{kind:'send',roomId}:null;
+}
+
+export async function handleMessageRequest({req,res,route,url,actor,store,realtime,body,json}) {
+  const {kind,roomId}=route;
+  if(kind==='list') return json(res,200,store.listMessages(actor,roomId,{
+    after:url.searchParams.get('after'), limit:url.searchParams.get('limit'),
+    thread:url.searchParams.get('thread'), consumer:url.searchParams.get('consumer'),
+  }));
+  if(kind==='read'){
+    if(actor.kind!=='human'||req.headers.authorization!==undefined) reject(403,'Human session required');
+    const {advanced,...result}=store.contacts.markRead(actor,roomId,(await body(req)).cursor);
+    if(advanced) realtime.notifyRoomRead?.(actor.id,result.roomId);
+    return json(res,200,result);
+  }
+  const message=store.send(actor,roomId,await body(req));
+  realtime?.notifyRoom(roomId);
+  return json(res,201,{message});
+}
+
 export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, secureCookies=false, publicOrigin=null, extension=null, imObjects=null, createRealtime=null }) {
   validateOwnerToken(ownerToken);
   const expected = Buffer.from(digest(ownerToken),'hex');
@@ -201,13 +227,6 @@ export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, se
         const roomRoute=/^\/api\/rooms\/([0-9a-z-]{1,80})(?:\/|$)/i.exec(path);
         if(roomRoute&&((!modern&&store.contacts.isDirect(roomRoute[1]))||
           (store.groups.managed(roomRoute[1])&&(!modern||req.headers.authorization!==undefined)))) reject(404,'Room not found');
-        const readRoom=/^\/api\/rooms\/([0-9a-z-]{1,80})\/read$/i.exec(path);
-        if(modern&&method==='POST'&&readRoom){
-          if(actor.kind!=='human'||req.headers.authorization!==undefined) reject(403,'Human session required');
-          const {advanced,...result}=store.contacts.markRead(actor,readRoom[1],(await body(req)).cursor);
-          if(advanced) realtime.notifyRoomRead?.(actor.id,result.roomId);
-          return json(res,200,result);
-        }
         const members = /^\/api\/rooms\/([0-9a-z-]{1,80})\/members$/i.exec(path);
         if (members && method==='GET') return json(res,200,{members:store.listRoomMembers(actor,members[1])});
         if (members && method==='POST') {
@@ -215,15 +234,8 @@ export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, se
           if (modern && Object.hasOwn(input,'humanId')) return json(res,200,store.setRoomHumanMember(actor,members[1],input.humanId,input.member));
           return json(res,200,store.setRoomMember(actor,members[1],input.agentId,input.member));
         }
-        const messages = /^\/api\/rooms\/([0-9a-z-]{1,80})\/messages$/i.exec(path);
-        if (messages && method==='GET') return json(res,200,store.listMessages(actor,messages[1],{
-          after:url.searchParams.get('after'), limit:url.searchParams.get('limit'), thread:url.searchParams.get('thread'), consumer:url.searchParams.get('consumer'),
-        }));
-        if (messages && method==='POST') {
-          const message=store.send(actor,messages[1],await body(req));
-          realtime?.notifyRoom(messages[1]);
-          return json(res,201,{message});
-        }
+        const messageRoute=matchMessageRequest(method,path,modern);
+        if(messageRoute) return await handleMessageRequest({req,res,route:messageRoute,url,actor,store,realtime,body,json});
         const media = /^\/api\/rooms\/([0-9a-z-]{1,80})\/attachments$/i.exec(path);
         if (modern && media && method==='POST') {
           if (actor.kind!=='human') reject(403,'Human session required');
