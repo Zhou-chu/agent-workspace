@@ -1,6 +1,6 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, requestVoiceCapture, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createContactSearch, readContactSearchReceipt, readContactListReceipt, createGroupFriendLoader, contactAction, createContactActions, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
@@ -596,7 +596,6 @@ async function chatPage(target, epoch) {
       }
       row.replaceChildren(...content);
     }
-    let recording;
     const sendMedia=createAttachmentSender({
       current:()=>marker===state.epoch,
       nextRequestId:requestId,
@@ -626,52 +625,16 @@ async function chatPage(target, epoch) {
         }});
       return el('label',{class:'media-picker'},label,pick);
     }
-    const record=button('录制语音',async ()=>{
-      if(recording) {
-        record.disabled=true;
-        recording.stop();
-        return;
-      }
-      if(!navigator.mediaDevices?.getUserMedia||!globalThis.MediaRecorder?.isTypeSupported('audio/webm')) {
-        mediaStatus.textContent='此浏览器或连接不支持语音录制。';
-        return;
-      }
-      record.disabled=true;
-      const reset=()=>{
-        recording=undefined;
-        if(marker!==state.epoch) return false;
-        state.stopRecording=undefined;
-        record.disabled=false;
-        record.textContent='录制语音';
-        return true;
-      };
-      try {
-        await requestVoiceCapture({
-          acquire:()=>navigator.mediaDevices.getUserMedia({audio:true}),
-          current:()=>marker===state.epoch,
-          createRecorder:stream=>new MediaRecorder(stream,{mimeType:'audio/webm'}),
-          schedule:setTimeout,cancelTimer:clearTimeout,
-          onError:stage=>{
-            if(reset()) mediaStatus.textContent=stage==='recording'
-              ? '录音未完成。' : '无法录音，请检查浏览器麦克风权限。';
-          },
-          onReady:chunks=>{
-            if(!reset()) return;
-            const voice=new File(chunks,'语音消息.webm',{type:'audio/webm'});
-            if(voice.size) { mediaStatus.textContent=''; void sendMedia(voice,'voice'); }
-            else mediaStatus.textContent='录音太短，请重试。';
-          },
-          onStarted:capture=>{
-            recording=capture;
-            state.stopRecording=()=>capture.cancel();
-            record.textContent='停止并发送语音';
-            mediaStatus.textContent='正在录音';
-          },
-        });
-      } finally {
-        if(marker===state.epoch) record.disabled=false;
-      }
-    },{class:'subtle'});
+    const record=button('录制语音',createVoiceComposerToggle({
+      status:mediaStatus,current:()=>marker===state.epoch,
+      supported:()=>navigator.mediaDevices?.getUserMedia&&globalThis.MediaRecorder?.isTypeSupported('audio/webm'),
+      acquire:()=>navigator.mediaDevices.getUserMedia({audio:true}),
+      createRecorder:stream=>new MediaRecorder(stream,{mimeType:'audio/webm'}),
+      schedule:setTimeout,cancelTimer:clearTimeout,
+      setCancel:cancel=>{state.stopRecording=cancel;},
+      toVoice:chunks=>new File(chunks,'语音消息.webm',{type:'audio/webm'}),
+      send:sendMedia,
+    }),{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
       mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
       mediaPicker('发送文件','file'),record,mediaStatus,uploadStatuses) : null;

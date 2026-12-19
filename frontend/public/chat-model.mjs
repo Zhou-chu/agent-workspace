@@ -622,6 +622,54 @@ export async function requestVoiceCapture({acquire,current,createRecorder,schedu
   }
 }
 
+export function createVoiceComposerToggle({status,current,supported,acquire,createRecorder,schedule,cancelTimer,setCancel,toVoice,send}){
+  let recording;
+  return async event=>{
+    const control=event.currentTarget;
+    if(recording){
+      control.disabled=true;
+      recording.stop();
+      return;
+    }
+    if(!supported()){
+      status.textContent='此浏览器或连接不支持语音录制。';
+      return;
+    }
+    control.disabled=true;
+    const reset=()=>{
+      recording=undefined;
+      if(!current()) return false;
+      setCancel(undefined);
+      control.disabled=false;
+      control.textContent='录制语音';
+      return true;
+    };
+    try {
+      await requestVoiceCapture({
+        acquire,current,createRecorder,schedule,cancelTimer,
+        onError:stage=>{
+          if(reset()) status.textContent=stage==='recording'
+            ? '录音未完成。' : '无法录音，请检查浏览器麦克风权限。';
+        },
+        onReady:chunks=>{
+          if(!reset()) return;
+          const voice=toVoice(chunks);
+          if(voice.size){status.textContent='';void send(voice,'voice');}
+          else status.textContent='录音太短，请重试。';
+        },
+        onStarted:capture=>{
+          recording=capture;
+          setCancel(()=>capture.cancel());
+          control.textContent='停止并发送语音';
+          status.textContent='正在录音';
+        },
+      });
+    } finally {
+      if(current()) control.disabled=false;
+    }
+  };
+}
+
 // Bind a visible attempt to its original file and id even if the receipt is lost.
 export function createAttachmentSender({current,nextRequestId,upload,onPending,onConfirmed,refresh,onExpired,onUnconfirmed,onRefreshError}) {
   return async function send(file,kind,id) {
