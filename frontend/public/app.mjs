@@ -1,9 +1,10 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createGroupFriendLoader, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, mentionFocusTarget, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createGroupFriendLoader, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createChatContactsPanel } from './chat-contacts-view.mjs';
+import { createChatMentionView } from './chat-mention-view.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -356,46 +357,13 @@ async function chatPage(target, epoch) {
         }
       } });
     input.value = draft.body;
-    const selected = el('div', { class: 'mention-chips', 'aria-label': '将提醒的成员' });
     const reply = el('div', { class: 'row' });
-    const choices = el('div', { id: 'mention-picker', class: 'mention-panel', hidden: '' });
-    function setMentionPicker(open, restoreFocus = false) {
-      choices.hidden = !open;
-      toggle.setAttribute('aria-expanded', String(open));
-      if (open) choices.querySelector('button')?.focus();
-      else if (restoreFocus) toggle.focus();
-    }
-    const toggle = iconButton('@ 选择成员', 'at', () => {
-      const opening = choices.hidden;
-      setMentionPicker(opening, true);
-      if (opening) void refreshMembers();
-    }, { class: 'composer-mention', 'aria-controls': 'mention-picker', 'aria-expanded': 'false' });
     const submit = el('button', { type: 'submit', class: 'primary send-button', title: '发送（Ctrl / ⌘ + Enter）' }, el('span', {}, '发送'), icon('send'));
-    let members = [];
-    const agentsById = new Map([state.session.user, ...(state.session.agents ?? [])].map(item => [item.id, item]));
-    const selectedActorName = id => agentsById.get(id)?.name ?? id;
-    function paintSelectedMentions() {
-      selected.replaceChildren(...[...draft.mentions].map(id => button(`@${selectedActorName(id)} ×`, () => {
-        draft.mentions.delete(id);
-        paintMentions();
-        toggle.focus();
-      }, { class: 'chip', 'aria-label': `移除对 ${selectedActorName(id)} 的提醒` })));
-    }
-    function paintMentions() {
-      const previousMemberFocus = choices.contains(document.activeElement) ? document.activeElement.dataset.member : null;
-      const shouldRestoreMember = !choices.hidden && (previousMemberFocus || document.activeElement === toggle);
-      paintSelectedMentions();
-      choices.replaceChildren(...members.map(actor => button(`@${actor.name}`, event => {
-        if (draft.mentions.has(actor.id)) draft.mentions.delete(actor.id); else draft.mentions.add(actor.id);
-        event.currentTarget.setAttribute('aria-pressed', String(draft.mentions.has(actor.id)));
-        paintSelectedMentions();
-      }, { 'aria-pressed': String(draft.mentions.has(actor.id)), 'data-member': actor.id })));
-      if (!members.length) choices.append(el('span', { class: 'muted' }, '暂无可提及的成员'));
-      if (shouldRestoreMember) {
-        const controls = [...choices.querySelectorAll('button')];
-        mentionFocusTarget(controls,previousMemberFocus,toggle).focus();
-      }
-    }
+    const mentionView=createChatMentionView({
+      document,el,button,iconButton,draft,knownActors:[state.session.user,...(state.session.agents??[])],
+      refreshMembers:()=>refreshMembers(),
+    });
+    const {selected,choices,toggle,setOpen:setMentionPicker,paint:paintMentions,actorName:selectedActorName}=mentionView;
     function paintReply() {
       if (!draft.replyTo) return reply.replaceChildren();
       const original = state.items.find(item => item.id === draft.replyTo) ?? thread;
@@ -576,13 +544,10 @@ async function chatPage(target, epoch) {
       active:()=>marker===state.epoch,
       load:()=>api(roomPath+'/members'),
       publish:next=>{
-        members=next;
-        for (const id of draft.mentions) if (!members.some(actor => actor.id === id)) draft.mentions.delete(id);
-        for (const actor of members) agentsById.set(actor.id, actor);
-        paintMentions();
-        const ids = new Set(members.map(actor => actor.id));
+        mentionView.setMembers(next);
+        const ids=new Set(next.map(actor=>actor.id));
         const alert = notice('alert');
-        const rows = el('div', { class: 'stack' }, ...members.filter(actor => actor.kind === 'human').map(actor => el('p', {}, `${actor.name} · 人类`)));
+        const rows = el('div', { class: 'stack' }, ...next.filter(actor => actor.kind === 'human').map(actor => el('p', {}, `${actor.name} · 人类`)));
         for (const actor of state.session.agents ?? []) {
           const member = ids.has(actor.id);
           rows.append(el('div', { class: 'row' }, el('span', {}, `${actor.name} · Agent · 所属人类：${state.session.user.name}`),

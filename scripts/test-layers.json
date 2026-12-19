@@ -24,6 +24,7 @@
   "storage/test/local.test.mjs": "integration",
   "test/chat-composer-submit-unit.test.mjs": "unit",
   "test/chat-contacts-view-unit.test.mjs": "unit",
+  "test/chat-mention-view-unit.test.mjs": "unit",
   "test/chat-message-view-unit.test.mjs": "unit",
   "test/chat-voice-composer-unit.test.mjs": "unit",
   "test/contact-search-unit.test.mjs": "unit",
