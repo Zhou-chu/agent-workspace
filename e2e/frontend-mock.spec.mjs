@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','task-create-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -289,6 +289,37 @@ test('task artifact refresh keeps downloadable receipts and retries without resu
     const newLink=page.getByRole('link',{name:'new.md'});
     await expect(newLink).toHaveAttribute('href',path+'/new');
     await expect(oldLink).toBeFocused();
+    expect(writes).toBe(1);
+  });
+});
+
+test('task creation shows the receipt without dropping the next draft',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    let writes=0,visible=false;
+    let release;
+    const receipt=new Promise(resolve=>{release=resolve;});
+    const task={id:'created-task',title:'第一份任务',description:'原始目标',
+      status:'open',version:1,roomId:'general',createdAt:'2026-12-01T00:00:00Z'};
+    await page.route('**/api/tasks',async route=>{
+      if(route.request().method()==='GET') return route.fulfill({json:{tasks:visible?[task]:[]}});
+      writes++;
+      await receipt;
+      visible=true;
+      return route.fulfill({status:201,json:{task}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'项目任务',exact:true}).click();
+    await page.getByText('新建任务',{exact:true}).click();
+    const title=page.getByLabel('标题',{exact:true}), goal=page.getByLabel('目标',{exact:true});
+    await title.fill(task.title);await goal.fill(task.description);
+    await page.getByRole('button',{name:'创建任务',exact:true}).click();
+    await expect.poll(()=>writes).toBe(1);
+    await title.fill('下一份草稿');await goal.fill('新目标');
+    await title.evaluate(input=>input.form.dispatchEvent(new Event('submit',{cancelable:true})));
+    release();
+    await expect(page.getByRole('heading',{name:task.title,exact:true})).toBeVisible();
+    await expect(title).toHaveValue('下一份草稿');
+    await expect(goal).toHaveValue('新目标');
     expect(writes).toBe(1);
   });
 });

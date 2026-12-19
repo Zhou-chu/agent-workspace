@@ -1,3 +1,4 @@
+import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
@@ -471,31 +472,11 @@ async function tasksPage(target, epoch) {
   const [{ tasks }, { rooms }] = await Promise.all([api('/api/tasks'), api('/api/rooms')]);
   if (epoch !== state.epoch) return;
   const page = pageFrame(target, '项目与任务', button('刷新', () => changePage('tasks')));
-  const box = notice('alert');
-  if (rooms.length && state.session.user.kind === 'human') {
-    const title = el('input', { required: '', maxlength: '160' });
-    const description = el('textarea', { maxlength: '3000' });
-    const room = roomSelect(rooms);
-    const assignee = el('select', {}, el('option', { value: '' }, '暂不指派'));
-    for (const actor of [state.session.user, ...(state.session.agents ?? []).filter(actor => actor.enabled)]) {
-      assignee.append(el('option', { value: actor.id }, actor.name));
-    }
-    const submit = el('button', { type: 'submit', class: 'primary' }, '创建任务');
-    const form = el('form', { class: 'inline-form', onsubmit: async event => {
-      event.preventDefault(); submit.disabled = true;
-      const payload = { title: title.value.trim(), description: description.value.trim(), roomId: room.value };
-      if (assignee.value) payload.assigneeId = assignee.value;
-      try { await post('/api/tasks', payload); if (state.epoch === epoch) await changePage('tasks'); }
-      catch (error) { box.textContent = error.message; }
-      finally { submit.disabled = false; }
-    } }, field('标题', title), field('目标', description), field('来源群聊', room), field('负责人', assignee), submit, box);
-    page.append(expandable('新建任务', form));
-  }
   const actorNames = new Map([state.session.user, ...(state.session.agents ?? [])].map(actor => [actor.id, actor.name]));
   const transitions = { open: ['in_progress', 'blocked', 'cancelled'], in_progress: ['review_requested', 'blocked', 'cancelled'],
     blocked: ['in_progress', 'cancelled'], review_requested: ['accepted', 'in_progress', 'cancelled'] };
   const labels = { in_progress: '标记处理中', blocked: '标记受阻', cancelled: '取消任务', review_requested: '请求验收', accepted: '验收通过' };
-  page.append(listRows(tasks, task => {
+  const renderTask=task=>{
     const feedback = notice('alert');
     const actions = el('div', { class: 'row task-actions' });
     const options = Number.isInteger(task.version) ? transitions[task.status] ?? [] : [];
@@ -514,7 +495,24 @@ async function tasksPage(target, epoch) {
       el('p', { class: 'muted' }, [rooms.find(room => room.id === task.roomId)?.name ?? '', actorNames.get(task.assigneeId) ?? '未指派', humanTime(task.createdAt)].filter(Boolean).join(' · ')),
       task.dependencyIds?.length ? el('p', { class: 'muted' }, '依赖：' + task.dependencyIds.map(id => tasks.find(item => item.id === id)?.title ?? id).join('、')) : null,
       actions, feedback, renderTaskArtifacts(task,{el,button,field,notice,listRows,api,post,requestId,me:state.session.user,live:()=>state.epoch===epoch}));
-  }, '暂无任务。'));
+  };
+  let list=listRows(tasks,renderTask,'暂无任务。');
+  const form=renderTaskCreate({
+    el,field,notice,rooms,preferredRoom:state.roomId,session:state.session,
+    active:()=>state.epoch===epoch,send:payload=>post('/api/tasks',payload),
+    onCreated:task=>{
+      if(tasks.some(item=>item.id===task.id)) return;
+      tasks.unshift(task);
+      if(list.tagName==='UL') list.prepend(el('li',{},renderTask(task)));
+      else {
+        const previous=list;
+        list=listRows(tasks,renderTask,'暂无任务。');
+        previous.replaceWith(list);
+      }
+    },
+  });
+  if(form) page.append(form);
+  page.append(list);
 }
 async function agentsPage(target, epoch) {
   const owner = state.session.user.kind === 'human';
