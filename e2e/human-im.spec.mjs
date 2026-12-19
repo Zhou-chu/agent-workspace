@@ -551,6 +551,10 @@ for (const removalView of ['live','after mobile reconnect','while settings is op
     });
 
     await phase('remove member and verify live access updates',async ()=>{
+      if(!offlineRemoval&&!settingsRemoval) {
+        await button(carol,roomName).focus();
+        await expect(button(carol,roomName)).toBeFocused();
+      }
       if(offlineRemoval) {
         await carol.setViewportSize({width:390,height:844});
         await expect(carol.locator('.chat')).toHaveAttribute('data-mobile','conversation');
@@ -582,6 +586,7 @@ for (const removalView of ['live','after mobile reconnect','while settings is op
           .toBe(await button(carol,'General').getAttribute('data-room'));
       }
       await expect(button(carol,roomName)).toHaveCount(0);
+      if(!offlineRemoval&&!settingsRemoval) await expect(button(carol,'General')).toBeFocused();
       await expect(carol.getByText('周五晚冻结接口。',{exact:true})).toHaveCount(0);
       if(offlineRemoval) await button(carol,'General').click();
       await expect(carol.getByRole('heading',{name:'General',exact:true})).toBeVisible();

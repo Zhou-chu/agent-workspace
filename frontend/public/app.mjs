@@ -1,10 +1,11 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createGroupFriendLoader, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, roomPresentation, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createGroupFriendLoader, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createChatContactsPanel } from './chat-contacts-view.mjs';
 import { createChatMentionView } from './chat-mention-view.mjs';
+import { createChatRoomListView } from './chat-room-list-view.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
 import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -208,20 +209,11 @@ async function chatPage(target, epoch) {
     chat.querySelector('h1')?.focus();
   }
   const activeChat = () => chat.isConnected && state.page==='chat';
-  function paintRooms() {
-    const focused = roomRows.contains(document.activeElement) ? document.activeElement.dataset.room : null;
-    roomRows.replaceChildren(...state.rooms.map((room,index) => {
-      const {name,glyph,current,unread,badgeId,badge,accessibleCount}=roomPresentation(room,index,state.roomId);
-      const control = iconButton(name, glyph, () => selectRoom(room.id), {
-        class:'room', 'data-room':room.id, 'aria-current':current,
-        'aria-describedby':badgeId,
-      }, true);
-      if(unread) control.append(el('span',{class:'room-unread','data-unread':unread, 'aria-hidden':'true'},badge));
-      return el('div',{},control,unread?el('span',{id:badgeId,hidden:''},accessibleCount):null);
-    }));
-    if(focused) [...roomRows.querySelectorAll('button')].find(control=>control.dataset.room===focused)?.focus({preventScroll:true});
-    if (!state.rooms.length) roomRows.append(el('p', { class: 'empty' }, modern?'暂无会话。':'此账户没有可访问的群聊。'));
-  }
+  const roomList=createChatRoomListView({
+    document,el,iconButton,rows:roomRows,onSelect:selectRoom,
+    onEmptyFocus:()=>(roomHead.querySelector('button')??roomHead.querySelector('h2'))?.focus({preventScroll:true}),
+  });
+  function paintRooms() { roomList.paint(state.rooms,state.roomId,modern); }
   const refreshRooms=createRoomRefresher({
     active:()=>activeChat()&&modern,
     load:async()=>readRoomListReceipt(await api('/api/rooms')),
@@ -303,7 +295,7 @@ async function chatPage(target, epoch) {
       createToggle.setAttribute('aria-expanded', String(!roomCreate.hidden));
       if (!roomCreate.hidden) {name.focus();if(managedGroups) void loadFriends();}
     }, { class: 'icon-button', 'aria-expanded': 'false' });
-    roomHead.replaceChildren(el('h2', {}, modern?'会话':'群聊'), el('div',{class:'row room-actions'},
+    roomHead.replaceChildren(el('h2', {tabindex:'-1'}, modern?'会话':'群聊'), el('div',{class:'row room-actions'},
       contacts?.toggle, groupInvites?.toggle, managedGroups||state.session.user.id==='owner'?createToggle:null));
     roomCreate.hidden = true;
     roomCreate.replaceChildren(add);
