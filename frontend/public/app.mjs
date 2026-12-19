@@ -8,6 +8,7 @@ import { createChatGroupForm } from './chat-group-form.mjs';
 import { createChatMentionView } from './chat-mention-view.mjs';
 import { createChatRoomListView } from './chat-room-list-view.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
+import { createChatReplyView } from './chat-reply-view.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
@@ -289,27 +290,22 @@ async function chatPage(target, epoch) {
         }
       } });
     input.value = draft.body;
-    const reply = el('div', { class: 'row' });
     const submit = el('button', { type: 'submit', class: 'primary send-button', title: '发送（Ctrl / ⌘ + Enter）' }, el('span', {}, '发送'), icon('send'));
     const mentionView=createChatMentionView({
       document,el,button,iconButton,draft,knownActors:[state.session.user,...(state.session.agents??[])],
       refreshMembers:()=>refreshMembers(),
     });
     const {selected,choices,toggle,setOpen:setMentionPicker,paint:paintMentions,actorName:selectedActorName}=mentionView;
-    function paintReply() {
-      if (!draft.replyTo) return reply.replaceChildren();
-      const original = state.items.find(item => item.id === draft.replyTo) ?? thread;
-      const name = original?.authorName ?? '消息';
-      reply.replaceChildren(el('span', { class: 'muted' }, `回复 ${name}（不自动 @）`), button('取消回复', () => {
-        if (thread) { state.thread = null; openRoom(); }
-        else { draft.replyTo = null; paintReply(); input.focus(); }
-      }, { class: 'subtle' }));
-    }
+    function exitThread() { state.thread=null;openRoom();chat.querySelector('h1')?.focus(); }
+    const {panel:reply,paint:paintReply,select:selectReply}=createChatReplyView({
+      el,button,draft,thread,findMessage:id=>state.items.find(item=>item.id===id),
+      focusInput:()=>input.focus(),exitThread,
+    });
     function messageNode(message, presentation) {
       const entry=timelineMessage(message,{path,userId:state.session.user.id,modern,thread});
       return renderChatMessage({
         el,button,iconButton,messageId:message.id,presentation,entry,actorName:selectedActorName,
-        onReply:id=>{draft.replyTo=id;paintReply();input.focus();},
+        onReply:selectReply,
         onThread:()=>{state.thread=message;openRoom();chat.querySelector('h1')?.focus();},
         pending:entry.retractPath&&retractions.pending(message.id),
         onRetract:control=>retractions.retract({
@@ -501,9 +497,7 @@ async function chatPage(target, epoch) {
       if (!memberPanel.hidden) {if(group) void group.open();else void refreshMembers();}
     }, { class: 'icon-button', 'aria-expanded': 'false' });
     const back = iconButton(modern?'返回会话列表':'返回群聊列表', 'arrow', () => { state.mobile = false; chat.dataset.mobile = 'rooms'; rooms.querySelector('[aria-current]')?.focus(); }, { class: 'mobile-back icon-button' });
-    const threadBack = thread ? iconButton('返回群聊', 'arrow', () => {
-      state.thread = null; openRoom(); chat.querySelector('h1')?.focus();
-    }, { class: 'icon-button' }) : null;
+    const threadBack = thread ? iconButton('返回群聊', 'arrow', exitThread, { class: 'icon-button' }) : null;
     const headingBox = el('div', { class: 'conversation-title' },
       thread ? el('span', { class: 'overline' }, room.name) : null,
       el('div', { class: 'conversation-heading' }, icon(thread ? 'thread' : direct?'chat':'hash'), heading));

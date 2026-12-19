@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-contacts-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','api-client.mjs','workspace-navigation.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-contacts-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','api-client.mjs','workspace-navigation.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -70,6 +70,21 @@ test('frontend-only browser renders shared history, handles a service error and 
     sockets[1].send(JSON.stringify(fixtures.RealtimeEvent));
     await expect(page.getByText('消息未刷新：Fixture service unavailable')).not.toBeVisible();
     await expect(page.locator('.message .body')).toHaveCount(1);
+  });
+});
+
+test('frontend-only browser cancels a reply without dropping the draft or keyboard focus', async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    await page.goto(origin);
+    const input=page.getByRole('textbox',{name:'消息正文'});
+    await input.fill('这段草稿保留');
+    await page.getByRole('button',{name:'回复',exact:true}).click();
+    await expect(input).toBeFocused();
+    await expect(page.locator('.composer-context')).toContainText('不自动 @');
+    await page.getByRole('button',{name:'取消回复',exact:true}).press('Enter');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('这段草稿保留');
+    await expect(page.getByRole('button',{name:'取消回复',exact:true})).toHaveCount(0);
   });
 });
 

@@ -27,6 +27,7 @@
   "test/chat-group-form-unit.test.mjs": "unit",
   "test/chat-mention-view-unit.test.mjs": "unit",
   "test/chat-message-view-unit.test.mjs": "unit",
+  "test/chat-reply-view-unit.test.mjs": "unit",
   "test/chat-room-list-view-unit.test.mjs": "unit",
   "test/chat-voice-composer-unit.test.mjs": "unit",
   "test/contact-search-unit.test.mjs": "unit",
