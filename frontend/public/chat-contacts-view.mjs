@@ -1,0 +1,90 @@
+import { createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions } from './chat-model.mjs';
+
+export function createChatContactsPanel({document,el,button,iconButton,notice,listRows,field,api,post,active,openDirect}) {
+  const panel = el('section', {id:'chat-contacts', class:'contact-panel', 'aria-label':'联系人', hidden:''});
+  const info = notice('status');
+  const lists = el('div', {class:'contact-sections'});
+  const results = el('div', {class:'contact-sections'});
+  const query = el('input',{type:'search',maxlength:'80',required:''});
+  const submit = el('button',{type:'submit',class:'subtle'},'搜索');
+  let contacts = {friends:[],incoming:[],outgoing:[]};
+  let refreshPending = false, refreshQueued = false;
+  const opened = () => active() && !panel.hidden;
+  const report = error => {if(opened()) info.textContent=error.message;};
+  const actions=createContactActions({
+    post,active:opened,openDirect,showNotice:text=>{info.textContent=text;},report,refresh,
+  });
+  const restoreAction = (container, render) => {
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    const id = focused?.dataset.contact;
+    render();
+    if(id) [...container.querySelectorAll('button')].find(node=>node.dataset.contact===id)?.focus({preventScroll:true});
+  };
+  function item(person, status) {
+    const action = contactAction(status);
+    return el('div',{class:'contact-item'},el('span',{},person.name),
+      action ? button(action.label, async event=>{
+        const control=event.currentTarget;
+        control.disabled=true;
+        try {await actions.run(status,person.id);}
+        finally {control.disabled=false;}
+      },{class:'subtle','data-contact':person.id}) :
+      status==='outgoing' ? el('span',{class:'muted'},'等待确认') : null);
+  }
+  function panelGroup(title, people, status, empty) {
+    return el('section',{},el('h3',{},title),listRows(people,person=>item(person,status??person.status),empty));
+  }
+  function paintContacts() {
+    restoreAction(lists,()=>lists.replaceChildren(
+      panelGroup('收到的申请',contacts.incoming,'incoming','暂无申请'),
+      panelGroup('发出的申请',contacts.outgoing,'outgoing','暂无申请'),
+      panelGroup('好友',contacts.friends,'friend','暂无好友')));
+  }
+  const directorySearch = createContactSearch({
+    active:opened,
+    lookup:async keyword=>readContactSearchReceipt(await api('/api/contacts/search?'+new URLSearchParams({q:keyword}))),
+    render:people=>restoreAction(results,()=>results.replaceChildren(panelGroup('搜索结果',people,null,'未找到用户'))),
+    report,
+    setBusy:busy=>{submit.disabled=busy;},
+    clear:()=>{results.replaceChildren();info.textContent='';},
+  });
+  async function refresh() {
+    if(!opened()) return;
+    if(refreshPending){refreshQueued=true;return;}
+    refreshPending=true;
+    try {
+      const next=readContactListReceipt(await api('/api/contacts'));
+      if(!opened()) return;
+      if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
+      void directorySearch.refresh();
+    } catch(error) {report(error);}
+    finally {
+      refreshPending=false;
+      if(refreshQueued){refreshQueued=false;void refresh();}
+    }
+  }
+  const toggle = iconButton('联系人','people',()=>{
+    if(opened()){close();return;}
+    panel.hidden=false;
+    toggle.setAttribute('aria-expanded','true');
+    query.focus();
+    void refresh();
+  },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
+  function close() {
+    actions.retireView();
+    panel.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+    query.value='';
+    directorySearch.reset();
+  }
+  query.addEventListener('input',()=>directorySearch.edit(query.value));
+  panel.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.stopPropagation();close();toggle.focus();}
+  });
+  panel.append(el('form',{class:'contact-search',onsubmit:async event=>{
+    event.preventDefault();
+    info.textContent='';
+    await directorySearch.submit(query.value);
+  }},field('搜索用户',query),submit),info,results,lists);
+  return {toggle,panel,refresh,close};
+}
