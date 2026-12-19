@@ -542,7 +542,15 @@ for (const removalView of ['live','after mobile reconnect','while settings is op
     });
 
     await phase('transfer ownership',async ()=>{
-      await person(alice,'Bob').getByRole('button',{name:'转让群主',exact:true}).click();
+      const transfer=person(alice,'Bob').getByRole('button',{name:'转让群主',exact:true});
+      await transfer.focus();
+      await transfer.press('Enter');
+      const cancel=alice.locator('.group-confirm').getByRole('button',{name:'取消',exact:true});
+      await expect(cancel).toBeFocused();
+      await cancel.press('Enter');
+      await expect(transfer).toBeFocused();
+      await expect(person(alice,'Alice').getByText('群主',{exact:true})).toBeVisible();
+      await transfer.press('Enter');
       await button(alice,'确认转让').click();
       await expect(person(bob,'Bob').getByText('群主',{exact:true})).toBeVisible();
       await expect(person(alice,'Alice').getByText('成员',{exact:true})).toBeVisible();

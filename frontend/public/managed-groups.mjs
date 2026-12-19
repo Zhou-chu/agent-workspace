@@ -286,9 +286,9 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
         if(confirmation[action]) {
           pendingConfirmation={action,memberId:member.id,name:member.displayName,run:patchMember};
           paint();
-          panel.querySelector('[data-group-confirm]')?.focus();
+          panel.querySelector('[data-group-cancel]')?.focus();
         } else void execute(event.currentTarget,patchMember,'群成员角色已更新。');
-      },{class:'subtle'}))):null);
+      },{class:'subtle','data-group-action':action,'data-group-target':member.id}))):null);
   }
 
   function confirmBox(role) {
@@ -306,7 +306,14 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
         pendingConfirmation=undefined;
         if(pending.action==='leave') onLeave(roomId);
       }),{class:'primary','data-group-confirm':''}),
-      button('取消',()=>{pendingConfirmation=undefined;paint();},{class:'subtle'})));
+      button('取消',()=>{
+        pendingConfirmation=undefined;
+        paint();
+        [...panel.querySelectorAll('[data-group-action]')].find(control=>
+          control.dataset.groupAction===pending.action&&
+          control.dataset.groupTarget===(pending.memberId??'')
+        )?.focus();
+      },{class:'subtle','data-group-cancel':''})));
   }
 
   function inviteForm() {
@@ -407,8 +414,8 @@ export function createManagedMemberPanel(ui, {userId, active, roomId, onLeave}) 
               }
             }};
             paint();
-            panel.querySelector('[data-group-confirm]')?.focus();
-          },{class:'subtle'}):null),
+            panel.querySelector('[data-group-cancel]')?.focus();
+          },{class:'subtle','data-group-action':'leave','data-group-target':''}):null),
         inviteForm()),
       mayManageGroup(role)?el('section',{'aria-label':'待审核邀请'},el('h2',{},'待审核邀请'),
         inviteList(ui,queue,userId,true,(invite,action,control)=>execute(control,

@@ -366,6 +366,13 @@ test('does not leave the current group view until the receipt confirms this room
   doc.body.append(panel);panel.hidden=false;await refresh();
   const control=label=>[...panel.querySelectorAll('button')].find(button=>button.textContent===label);
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  control('退出群聊').focus();
+  control('退出群聊').click();
+  assert.equal(doc.activeElement,control('取消'));
+  control('取消').click();
+  assert.equal(doc.activeElement,control('退出群聊'));
+  assert.equal(control('确认退出'),undefined);
+  assert.equal(receipts.length,3,'cancellation does not send a request');
   control('退出群聊').click();
   for(let i=0;i<2;i++){
     control('确认退出').click();
