@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const assets=['api-client.mjs','app.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','icons.mjs','index.html','managed-groups.mjs','styles.css','task-artifact-model.mjs','workspace-navigation.mjs'];
+const assets=['api-client.mjs','app.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','icons.mjs','index.html','managed-groups.mjs','styles.css','task-artifact-model.mjs','workspace-navigation.mjs','workspace-shell.mjs'];
 
 function requireKnownFiles(entries) {
   if (entries.some(entry=>!entry.isFile()||!assets.includes(entry.name))) {

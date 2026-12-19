@@ -1,3 +1,4 @@
+import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
@@ -22,10 +23,6 @@ const state = {
   page: 'chat', session: null, rooms: [], roomId: null, thread: null, mobile: false,
   cursor: null, items: [], hasMore: false, epoch: 0,
 };
-const navigation = [
-  ['chat', '群聊'], ['tasks', '项目任务'], ['agents', 'Agent 与设备'],
-  ['decisions', '待处理'], ['settings', '设置'],
-];
 const storage = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* UI remains usable */ } },
@@ -93,53 +90,14 @@ function mountLogin(text = '') {
   roomViews.clear();
   retractions.clear();
   state.mobile = false;
-  const info = notice('alert');
-  info.textContent = text;
-  const input = el('input', { id: 'login-token', type: 'password', autocomplete: 'current-password', required: '', spellcheck: 'false' });
-  const submit = el('button', { class: 'primary', type: 'submit' }, '登录');
-  const form = el('form', { onsubmit: async event => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    const generation=state.epoch;
-    submit.disabled = true;
-    info.textContent = '';
-    try {
-      await post('/api/login', { token: input.value });
-      input.value = '';
-      if(generation===state.epoch) await bootstrap();
-    } catch (error) { if(generation===state.epoch) info.textContent = error.message; }
-    finally { submit.disabled = false; }
-  } }, el('div', { class: 'login-heading' }, brandMark(), el('h1', {}, 'AgentChat')), field('访问密钥', input), submit, info);
-  root.replaceChildren(el('section', { class: 'login', 'aria-label': '登录' }, form));
-  if (text) input.focus();
+  createLoginView({
+    root,el,field,notice,brandMark,text,readEpoch:()=>state.epoch,
+    authenticate:token=>post('/api/login',{token}),bootstrap,
+  });
 }
-let panel;
-let shell;
-const navControls = new Map();
-function frame(page) {
-  if (!shell?.isConnected) {
-    navControls.clear();
-    panel = el('section', { class: 'view' });
-    const nav = el('nav', { class: 'nav', 'aria-label': '工作台导航' }, brandMark());
-    for (const [id, label] of navigation) {
-      if(state.session.imRealtime && state.session.user.id!=='owner'&&!['chat','settings'].includes(id)) continue;
-      const control = iconButton(label, id, () => changePage(id), { class: 'rail-button rail-' + id }, true);
-      navControls.set(id, control);
-      nav.append(control);
-    }
-    shell = el('div', { class: 'shell' }, nav, panel);
-    root.replaceChildren(shell);
-  }
-  for (const [id, item] of navControls) {
-    if (id === page) item.setAttribute('aria-current', 'page');
-    else item.removeAttribute('aria-current');
-  }
-  panel.setAttribute('aria-label', navigation.find(row => row[0] === page)[1]);
-  panel.dataset.page = page;
-  panel.scrollTop = 0;
-  panel.replaceChildren(el('div', { class: 'view-loading', role: 'status' }, '正在载入…'));
-  return panel;
-}
+const frame=createWorkspaceShell({
+  root,el,iconButton,brandMark,getSession:()=>state.session,navigate:id=>changePage(id),
+});
 const changePage = createPageNavigator({
   state,
   frame,

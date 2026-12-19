@@ -81,5 +81,6 @@
   "test/ui-im-contacts.test.mjs": "integration",
   "test/ui-im-groups.test.mjs": "integration",
   "test/ui-im.test.mjs": "integration",
-  "test/ui-integration.test.mjs": "integration"
+  "test/ui-integration.test.mjs": "integration",
+  "test/workspace-shell-unit.test.mjs": "unit"
 }
