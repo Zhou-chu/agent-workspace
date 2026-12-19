@@ -78,6 +78,7 @@
   "test/sonar-gate.test.mjs": "unit",
   "test/task-artifact-view-unit.test.mjs": "unit",
   "test/task-create-view-unit.test.mjs": "unit",
+  "test/task-status-view-unit.test.mjs": "unit",
   "test/task-transition-unit.test.mjs": "unit",
   "test/ui-group-invite-component.test.mjs": "component",
   "test/ui-im-contacts.test.mjs": "integration",

@@ -1,3 +1,4 @@
+import { renderTaskStatus } from './task-status-view.mjs';
 import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
@@ -473,24 +474,13 @@ async function tasksPage(target, epoch) {
   if (epoch !== state.epoch) return;
   const page = pageFrame(target, '项目与任务', button('刷新', () => changePage('tasks')));
   const actorNames = new Map([state.session.user, ...(state.session.agents ?? [])].map(actor => [actor.id, actor.name]));
-  const transitions = { open: ['in_progress', 'blocked', 'cancelled'], in_progress: ['review_requested', 'blocked', 'cancelled'],
-    blocked: ['in_progress', 'cancelled'], review_requested: ['accepted', 'in_progress', 'cancelled'] };
-  const labels = { in_progress: '标记处理中', blocked: '标记受阻', cancelled: '取消任务', review_requested: '请求验收', accepted: '验收通过' };
   const renderTask=task=>{
-    const feedback = notice('alert');
-    const actions = el('div', { class: 'row task-actions' });
-    const options = Number.isInteger(task.version) ? transitions[task.status] ?? [] : [];
-    if (state.session.user.kind === 'human') for (const status of options) actions.append(button(labels[status], async () => {
-      for (const control of actions.children) control.disabled = true;
-      try {
-        await api('/api/tasks/' + encodeURIComponent(task.id), { method: 'PATCH', data: { status, expectedVersion: task.version } });
-        if (state.epoch === epoch) await changePage('tasks');
-      } catch (error) {
-        feedback.textContent = error.status === 409 ? '状态已更新，请刷新任务后重试。' : error.message;
-      } finally { for (const control of actions.children) control.disabled = false; }
-    }, { class: status === 'cancelled' ? 'task-cancel' : status === options[0] ? 'primary' : 'task-secondary' }));
+    const {badge,actions,feedback}=renderTaskStatus(task,{
+      el,notice,button,allowChanges:state.session.user.kind==='human',active:()=>state.epoch===epoch,
+      update:(id,data)=>api('/api/tasks/'+encodeURIComponent(id),{method:'PATCH',data}),
+    });
     return el('div', { class: 'stack' },
-      el('div', { class: 'row' }, el('h2', {}, task.title), el('span', { class: 'badge' }, stateLabel(task.status))),
+      el('div', { class: 'row' }, el('h2', {}, task.title), badge),
       task.description ? el('p', { class: 'body' }, task.description) : null,
       el('p', { class: 'muted' }, [rooms.find(room => room.id === task.roomId)?.name ?? '', actorNames.get(task.assigneeId) ?? '未指派', humanTime(task.createdAt)].filter(Boolean).join(' · ')),
       task.dependencyIds?.length ? el('p', { class: 'muted' }, '依赖：' + task.dependencyIds.map(id => tasks.find(item => item.id === id)?.title ?? id).join('、')) : null,

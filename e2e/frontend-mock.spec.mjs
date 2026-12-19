@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','task-create-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','task-create-view.mjs','task-status-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -321,5 +321,34 @@ test('task creation shows the receipt without dropping the next draft',async()=>
     await expect(title).toHaveValue('下一份草稿');
     await expect(goal).toHaveValue('新目标');
     expect(writes).toBe(1);
+  });
+});
+
+test('task status receipts update the existing card without clearing either draft',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    const task={id:'moving-task',title:'状态验收任务',status:'open',version:1,
+      roomId:'general',createdAt:'2026-12-01T00:00:00Z'};
+    const requests=[];
+    await page.route('**/api/tasks',route=>route.fulfill({json:{tasks:[task]}}));
+    await page.route('**/api/tasks/moving-task/artifacts',route=>route.fulfill({json:{artifacts:[]}}));
+    await page.route('**/api/tasks/moving-task',route=>{
+      const data=route.request().postDataJSON();
+      requests.push(data);
+      task.status=data.status;task.version++;
+      return route.fulfill({json:{task}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'项目任务',exact:true}).click();
+    await page.getByText('新建任务',{exact:true}).click();
+    await page.getByLabel('标题',{exact:true}).fill('未提交的任务');
+    await page.getByText('任务产物',{exact:true}).click();
+    await page.getByLabel('产物正文').fill('另一个未提交的草稿');
+    await page.getByRole('button',{name:'标记处理中',exact:true}).click();
+    await expect(page.getByRole('button',{name:'请求验收',exact:true})).toBeVisible();
+    await expect(page.getByLabel('标题',{exact:true})).toHaveValue('未提交的任务');
+    await expect(page.getByLabel('产物正文')).toHaveValue('另一个未提交的草稿');
+    await page.getByRole('button',{name:'请求验收',exact:true}).click();
+    await expect(page.getByRole('button',{name:'验收通过',exact:true})).toBeVisible();
+    expect(requests).toEqual([{status:'in_progress',expectedVersion:1},{status:'review_requested',expectedVersion:2}]);
   });
 });
