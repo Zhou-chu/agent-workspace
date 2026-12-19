@@ -229,3 +229,34 @@ test('reopened contacts load fresh results without waiting for an old response',
     }
   });
 });
+
+test('failed contact list refresh preserves cached friends and keyboard retry recovers',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    let requests=0;
+    await page.route('**/api/contacts',route=>{
+      requests++;
+      return requests===2
+        ? route.fulfill({status:503,json:{detail:'temporary failure'}})
+        : route.fulfill({json:{friends:[{id:'alice',name:'Current friend'}],incoming:[],outgoing:[]}});
+    });
+    await page.goto(origin);
+    const toggle=page.getByRole('button',{name:'联系人',exact:true});
+    await toggle.click();
+    const panel=page.getByRole('region',{name:'联系人',exact:true});
+    await expect(panel.getByText('Current friend')).toBeVisible();
+    await toggle.click();
+    await toggle.click();
+    const retry=panel.getByRole('button',{name:'重试联系人列表'});
+    await expect(retry).toBeVisible();
+    await expect(panel.getByText('Current friend')).toBeVisible();
+    const query=panel.getByRole('searchbox',{name:'搜索用户'});
+    await query.fill('保留输入');
+    await retry.focus();
+    await retry.press('Enter');
+    await expect(retry).toBeHidden();
+    await expect(query).toBeFocused();
+    await expect(query).toHaveValue('保留输入');
+    await expect(panel.getByText('Current friend')).toBeVisible();
+    expect(requests).toBe(3);
+  });
+});

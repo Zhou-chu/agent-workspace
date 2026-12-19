@@ -7,6 +7,11 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
   const results = el('div', {class:'contact-sections'});
   const query = el('input',{type:'search',maxlength:'80',required:''});
   const submit = el('button',{type:'submit',class:'subtle'},'搜索');
+  const listNotice=notice('status');
+  const retryList=button('重试联系人列表',()=>{
+    if(!refreshState.pending) void refresh();
+  },{class:'subtle'});
+  const listFeedback=el('div',{hidden:''},listNotice,retryList);
   let contacts = {friends:[],incoming:[],outgoing:[]};
   let refreshState = {pending:false,queued:false};
   const opened = () => active() && !panel.hidden;
@@ -59,9 +64,17 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
       if(!current()) return;
       const next=readContactListReceipt(receipt);
       if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
+      const restoreFocus=document.activeElement===retryList;
+      listFeedback.hidden=true;
+      if(restoreFocus) query.focus({preventScroll:true});
       void directorySearch.refresh();
-    } catch(error) {
-      if(current()) report(error);
+    } catch {
+      if(current()&&!attempt.queued) {
+        listNotice.textContent=lists.childElementCount
+          ? '联系人列表未刷新，仍显示上次加载的联系人。'
+          : '无法加载联系人列表。';
+        listFeedback.hidden=false;
+      }
     } finally {
       attempt.pending=false;
       if(current()&&attempt.queued){attempt.queued=false;void refresh();}
@@ -80,6 +93,7 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
     query.value='';
+    listFeedback.hidden=true;
     directorySearch.reset();
   }
   query.addEventListener('input',()=>directorySearch.edit(query.value));
@@ -90,6 +104,6 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
     event.preventDefault();
     info.textContent='';
     await directorySearch.submit(query.value);
-  }},field('搜索用户',query),submit),info,results,lists);
+  }},field('搜索用户',query),submit),info,results,listFeedback,lists);
   return {toggle,panel,refresh,close};
 }

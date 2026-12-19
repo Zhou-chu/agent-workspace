@@ -110,3 +110,26 @@ for(const outcome of ['late response','late failure']){
     assert.doesNotMatch(f.panel.textContent,/Former list|Old request failed/);
   });
 }
+
+test('failed contact refresh preserves rows and a focused retry clears the stale warning',async()=>{
+  let outcome=contactList([person]);
+  let requests=0;
+  const f=await fixture({api:async()=>{requests++;if(outcome instanceof Error)throw outcome;return outcome;}});
+  f.toggle.click();
+  await tick();
+  f.query.value='keep this';
+  outcome=new Error('temporary failure');
+  await f.refresh();
+  const retry=[...f.panel.querySelectorAll('button')].find(b=>b.textContent==='重试联系人列表');
+  assert.ok(retry&&!retry.parentElement.hidden);
+  assert.ok(f.panel.querySelector('[data-contact="bob"]'));
+  assert.equal(f.query.value,'keep this');
+  assert.equal(f.document.activeElement,f.query);
+  outcome=contactList([person]);
+  retry.focus();retry.click();retry.click();
+  await tick();
+  assert.equal(requests,3);
+  assert.equal(retry.parentElement.hidden,true);
+  assert.equal(f.document.activeElement,f.query);
+  assert.equal(f.query.value,'keep this');
+});
