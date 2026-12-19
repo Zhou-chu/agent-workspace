@@ -1,3 +1,4 @@
+import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
 import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, timelineMessage, isSendShortcut } from './chat-model.mjs';
@@ -379,34 +380,22 @@ async function chatPage(target, epoch) {
     }
     const mediaStatus=notice('status');
     const uploadStatuses=el('div',{'aria-live':'polite'});
-    const attachmentRows=new Map();
-    function attachmentRow(id,...content) {
-      let row=attachmentRows.get(id);
-      if(!row) {
-        row=el('div',{class:'row'});
-        attachmentRows.set(id,row);
-        uploadStatuses.append(row);
-      }
-      row.replaceChildren(...content);
-    }
+    const attachmentStatus=createAttachmentStatusView({
+      document,el,button,panel:uploadStatuses,focusComposer:()=>input.focus({preventScroll:true}),
+    });
     const sendMedia=createAttachmentSender({
       current:()=>marker===state.epoch,
       nextRequestId:requestId,
       upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind,file),
-      onPending:(id,name)=>attachmentRow(id,el('span',{},'正在发送：'+name)),
-      onConfirmed:id=>{
-        attachmentRows.get(id)?.remove();
-        attachmentRows.delete(id);
-      },
+      onPending:attachmentStatus.pending,
+      onConfirmed:attachmentStatus.confirmed,
       refresh:()=>refresh(true,true),
       onRefreshError:()=>{
         info.dataset.error='refresh';
         info.textContent='附件已发送，但消息列表未刷新。';
       },
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
-      onUnconfirmed:(error,again,id,name)=>attachmentRow(id,
-        el('span',{},'未确认附件发送：'+name+'。'+error.message),
-        button('重试附件',again,{class:'subtle','aria-label':'重试附件：'+name})),
+      onUnconfirmed:attachmentStatus.unconfirmed,
     });
     function mediaPicker(label,kind,accept) {
       const pick=el('input',{type:'file','aria-label':label,accept,

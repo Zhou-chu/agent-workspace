@@ -22,6 +22,7 @@
   "server/test/backend.test.mjs": "integration",
   "storage/test/configuration.test.mjs": "unit",
   "storage/test/local.test.mjs": "integration",
+  "test/chat-attachment-status-unit.test.mjs": "unit",
   "test/chat-composer-submit-unit.test.mjs": "unit",
   "test/chat-contacts-view-unit.test.mjs": "unit",
   "test/chat-feed-view-unit.test.mjs": "unit",
