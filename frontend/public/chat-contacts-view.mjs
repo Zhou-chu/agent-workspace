@@ -8,7 +8,7 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
   const query = el('input',{type:'search',maxlength:'80',required:''});
   const submit = el('button',{type:'submit',class:'subtle'},'搜索');
   let contacts = {friends:[],incoming:[],outgoing:[]};
-  let refreshPending = false, refreshQueued = false;
+  let refreshState = {pending:false,queued:false};
   const opened = () => active() && !panel.hidden;
   const report = error => {if(opened()) info.textContent=error.message;};
   const actions=createContactActions({
@@ -50,17 +50,21 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
   });
   async function refresh() {
     if(!opened()) return;
-    if(refreshPending){refreshQueued=true;return;}
-    refreshPending=true;
+    const attempt=refreshState;
+    const current=()=>attempt===refreshState&&opened();
+    if(attempt.pending){attempt.queued=true;return;}
+    attempt.pending=true;
     try {
-      const next=readContactListReceipt(await api('/api/contacts'));
-      if(!opened()) return;
+      const receipt=await api('/api/contacts');
+      if(!current()) return;
+      const next=readContactListReceipt(receipt);
       if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
       void directorySearch.refresh();
-    } catch(error) {report(error);}
-    finally {
-      refreshPending=false;
-      if(refreshQueued){refreshQueued=false;void refresh();}
+    } catch(error) {
+      if(current()) report(error);
+    } finally {
+      attempt.pending=false;
+      if(current()&&attempt.queued){attempt.queued=false;void refresh();}
     }
   }
   const toggle = iconButton('联系人','people',()=>{
@@ -71,6 +75,7 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
     void refresh();
   },{class:'icon-button','aria-expanded':'false','aria-controls':panel.id});
   function close() {
+    refreshState={pending:false,queued:false};
     actions.retireView();
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');

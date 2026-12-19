@@ -89,3 +89,24 @@ test('only the verified direct-chat receipt opens the selected friend conversati
   assert.deepEqual(f.opened,[room]);
   assert.deepEqual(calls,[['/api/direct',{humanId:'bob'}],['/api/direct',{humanId:'bob'}]]);
 });
+
+for(const outcome of ['late response','late failure']){
+  test(`reopening contacts ignores the previous view's ${outcome}`,async()=>{
+    const requests=[];
+    const f=await fixture({api:()=>new Promise((resolve,reject)=>requests.push({resolve,reject}))});
+    f.toggle.click();
+    assert.equal(requests.length,1);
+    f.close();
+    f.toggle.click();
+    assert.equal(requests.length,2,'reopened panel must not wait on the retired request');
+    const fresh={id:'alice',name:'Current friend'};
+    requests[1].resolve(contactList([fresh]));
+    await tick();
+    assert.match(f.panel.textContent,/Current friend/);
+    if(outcome==='late response') requests[0].resolve(contactList([{id:'old',name:'Former list'}]));
+    else requests[0].reject(new Error('Old request failed'));
+    await tick();
+    assert.match(f.panel.textContent,/Current friend/);
+    assert.doesNotMatch(f.panel.textContent,/Former list|Old request failed/);
+  });
+}

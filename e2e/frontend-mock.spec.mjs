@@ -181,3 +181,34 @@ test('manual load-more rejects a backwards page and retries from the last good c
     expect(requested).toEqual(['7','8','8']);
   });
 });
+
+test('reopened contacts load fresh results without waiting for an old response',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    let count=0;
+    const old=Promise.withResolvers();
+    await page.route('**/api/contacts',async route=>{
+      if(++count===1){
+        await old.promise;
+        return route.fulfill({json:{friends:[{id:'old',name:'Former list'}],incoming:[],outgoing:[]}});
+      }
+      return route.fulfill({json:{friends:[{id:'alice',name:'Current friend'}],incoming:[],outgoing:[]}});
+    });
+    try{
+      await page.goto(origin);
+      const toggle=page.getByRole('button',{name:'联系人',exact:true});
+      await toggle.click();
+      await expect.poll(()=>count).toBe(1);
+      await toggle.click();
+      await toggle.click();
+      const panel=page.getByRole('region',{name:'联系人',exact:true});
+      await expect(panel.getByText('Current friend')).toBeVisible({timeout:5000});
+      const returned=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/contacts');
+      old.resolve();
+      await returned;
+      await expect(panel.getByText('Current friend')).toBeVisible();
+      await expect(panel.getByText('Former list')).toHaveCount(0);
+    } finally {
+      old.resolve();
+    }
+  });
+});
