@@ -101,6 +101,39 @@ export async function handleMessageRequest({req,res,route,url,actor,store,realti
   return json(res,201,{message});
 }
 
+export function matchMediaRequest(method,path,modern) {
+  if(!modern) return null;
+  const upload=method==='POST'&&/^\/api\/rooms\/([0-9a-z-]{1,80})\/attachments$/i.exec(path);
+  if(upload) return {kind:'upload',roomId:upload[1]};
+  const match=/^\/api\/rooms\/([0-9a-z-]{1,80})\/messages\/([0-9a-z-]{1,80})\/(attachment|retract)$/i.exec(path);
+  if(!match) return null;
+  const [,roomId,messageId,operation]=match;
+  if(operation==='retract'&&method==='POST') return {kind:'retract',roomId,messageId};
+  if(operation==='attachment'&&(method==='GET'||method==='HEAD'))
+    return {kind:'download',roomId,messageId,head:method==='HEAD'};
+  return null;
+}
+
+export async function handleMediaRequest({req,res,route,actor,attachments,realtime,body,json,publicSecurity}) {
+  const {kind,roomId,messageId,head}=route;
+  if(kind==='download'){
+    const {attachment,bytes}=await attachments.get(actor,roomId,messageId);
+    res.writeHead(200,{...publicSecurity,'Content-Type':attachment.mime,'Content-Length':bytes.length,
+      'Content-Disposition':mediaDisposition(attachment)});
+    return res.end(head?undefined:bytes);
+  }
+  if(actor.kind!=='human') reject(403,'Human session required');
+  if(kind==='upload'){
+    const message=await attachments.send(actor,roomId,req);
+    realtime.notifyRoom(roomId);
+    return json(res,201,{message});
+  }
+  if(Object.keys(await body(req)).length) reject(400,'Unrecognized request fields');
+  const message=await attachments.retract(actor,roomId,messageId);
+  realtime.notifyRoom(roomId);
+  return json(res,200,{message});
+}
+
 export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, secureCookies=false, publicOrigin=null, extension=null, imObjects=null, createRealtime=null }) {
   validateOwnerToken(ownerToken);
   const expected = Buffer.from(digest(ownerToken),'hex');
@@ -236,30 +269,8 @@ export function createWorkspaceServer({ store, ownerToken, webDir=webDefault, se
         }
         const messageRoute=matchMessageRequest(method,path,modern);
         if(messageRoute) return await handleMessageRequest({req,res,route:messageRoute,url,actor,store,realtime,body,json});
-        const media = /^\/api\/rooms\/([0-9a-z-]{1,80})\/attachments$/i.exec(path);
-        if (modern && media && method==='POST') {
-          if (actor.kind!=='human') reject(403,'Human session required');
-          const message=await attachments.send(actor,media[1],req);
-          realtime.notifyRoom(media[1]);
-          return json(res,201,{message});
-        }
-        const messageAction = /^\/api\/rooms\/([0-9a-z-]{1,80})\/messages\/([0-9a-z-]{1,80})\/(attachment|retract)$/i.exec(path);
-        if (modern && messageAction) {
-          const [,roomId,messageId,operation]=messageAction;
-          if (operation==='retract' && method==='POST') {
-            if (actor.kind!=='human') reject(403,'Human session required');
-            if (Object.keys(await body(req)).length) reject(400,'Unrecognized request fields');
-            const message=await attachments.retract(actor,roomId,messageId);
-            realtime.notifyRoom(roomId);
-            return json(res,200,{message});
-          }
-          if (operation==='attachment' && ['GET','HEAD'].includes(method)) {
-            const {attachment,bytes}=await attachments.get(actor,roomId,messageId);
-            res.writeHead(200,{...publicSecurity,'Content-Type':attachment.mime,'Content-Length':bytes.length,
-              'Content-Disposition':mediaDisposition(attachment)});
-            return res.end(method==='HEAD'?undefined:bytes);
-          }
-        }
+        const mediaRoute=matchMediaRequest(method,path,modern);
+        if(mediaRoute) return await handleMediaRequest({req,res,route:mediaRoute,actor,attachments,realtime,body,json,publicSecurity});
         const editAgent = /^\/api\/agents\/([0-9a-z-]{1,80})\/enabled$/i.exec(path);
         if (editAgent && method==='POST') return json(res,200,{agent:store.setAgentEnabled(actor,editAgent[1],(await body(req)).enabled)});
         const artifactPath = /^\/api\/tasks\/([0-9a-z-]{1,80})\/artifacts(?:\/([0-9a-z-]{1,80}))?$/i.exec(path);
