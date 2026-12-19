@@ -173,6 +173,10 @@ async function chatPage(target, epoch) {
   const roomRows = el('div', { class: 'room-rows' });
   const roomHead = el('div', { class: 'room-section-head' });
   const roomCreate = el('div', { class: 'room-create' });
+  const roomRefreshNotice=notice('status');
+  roomRefreshNotice.textContent='会话列表未刷新，仍显示上次加载的会话。';
+  const retryRooms=button('重试会话列表',()=>{void refreshRooms();},{class:'subtle'});
+  const roomRefreshFeedback=el('div',{hidden:''},roomRefreshNotice,retryRooms);
   const modern = state.session.imRealtime === true;
   const managedGroups = modern && state.session.managedGroups===true && state.session.user.kind==='human';
   const managedUI = {el,button,iconButton,notice,listRows,humanTime,field,api,post};
@@ -197,7 +201,7 @@ async function chatPage(target, epoch) {
     }}) : null;
   const rooms = el('aside', { class: 'room-list', 'aria-label': modern ? '会话列表' : '群聊列表' },
     el('div', { class: 'workspace-masthead' }, el('span', { class: 'overline' }, '工作台'), el('h2', {}, 'AgentChat')),
-    el('section', { class: 'room-index' }, roomHead, roomCreate, contacts?.panel, groupInvites?.panel, roomRows),
+    el('section', { class: 'room-index' }, roomHead, roomRefreshFeedback, roomCreate, contacts?.panel, groupInvites?.panel, roomRows),
     el('div', { class: 'workspace-account' }, el('div', { class: 'workspace-account-mark', 'aria-hidden': 'true' },
       Array.from(state.session.user.name)[0] ?? '·'), el('span', {}, state.session.user.name)));
   const chat = el('div', { class: 'chat' }, rooms);
@@ -220,12 +224,17 @@ async function chatPage(target, epoch) {
     active:()=>activeChat()&&modern,
     load:async()=>readRoomListReceipt(await api('/api/rooms')),
     apply:next=>{
-      if(JSON.stringify(next)===JSON.stringify(state.rooms)) return;
-      if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {
-        openRoom();
-      } else paintRooms();
+      const restoreFocus=document.activeElement===retryRooms;
+      if(JSON.stringify(next)!==JSON.stringify(state.rooms)) {
+        if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {
+          openRoom();
+        } else paintRooms();
+      }
+      roomRefreshFeedback.hidden=true;
+      if(restoreFocus) (roomRows.querySelector('[aria-current]')??roomHead.querySelector('h2'))?.focus();
     },
     onExpired:()=>mountLogin('登录已失效，请重新登录。'),
+    onError:()=>{roomRefreshFeedback.hidden=false;},
   });
   function discardManagedRoom(id) {
     const update=removeVisibleRoom(state,id,{purge:purgeRoomView,save:roomId=>storage.set('workspace.room',roomId)});

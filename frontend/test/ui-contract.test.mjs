@@ -1499,3 +1499,29 @@ test('history reconciliation repaints for initial, older-page and edited-message
   assert.equal(chatModel.applyHistoryBatch(state,{messages:retracted,nextCursor:'1',hasMore:true},'1'),true);
   assert.deepEqual(state.items,retracted);
 });
+
+test('room refresh reports only the latest failure and a retry can reconcile the same selection',async()=>{
+  let release,attempt=0;
+  const events=[];
+  const rooms=[{id:'room',name:'Room'}];
+  const refresh=createRoomRefresher({
+    active:()=>true,
+    load:()=>{
+      attempt++;
+      if(attempt===1) return new Promise((_,reject)=>{release=()=>reject(new Error('superseded'));});
+      if(attempt===2) throw new Error('latest');
+      return rooms;
+    },
+    apply:next=>events.push(next),
+    onExpired:()=>assert.fail('not a session issue'),
+    onError:error=>events.push(error.message),
+  });
+  const original=refresh();
+  await refresh();
+  release();
+  await original;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(events,['latest']);
+  await refresh();
+  assert.deepEqual(events,['latest',rooms]);
+});

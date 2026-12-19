@@ -712,7 +712,7 @@ export function readRoomListReceipt(receipt) {
   return receipt.rooms;
 }
 
-export function createRoomRefresher({active,load,apply,onExpired}) {
+export function createRoomRefresher({active,load,apply,onExpired,onError}) {
   let loading=false, queued=false;
   return async function refresh() {
     if(!active()) return;
@@ -722,7 +722,9 @@ export function createRoomRefresher({active,load,apply,onExpired}) {
       const rooms=await load();
       if(active()&&!queued) apply(rooms);
     } catch(error) {
-      if(active()&&error.status===401) onExpired();
+      if(!active()) return;
+      if(error?.status===401) onExpired();
+      else if(!queued) onError?.(error);
     } finally {
       loading=false;
       if(queued){queued=false;void refresh();}

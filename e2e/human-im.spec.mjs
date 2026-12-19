@@ -835,10 +835,9 @@ test('a partial room list after reconnect preserves the open group and draft', a
 
     const previous=connections;
     const general=await page.getByRole('button',{name:'General',exact:true}).getAttribute('data-room');
-    let delivered=false;
+    let recovering=false;
     await page.route(origin+'/api/rooms',async route=>{
-      if(connections<=previous||delivered||route.request().method()!=='GET') return route.continue();
-      delivered=true;
+      if(connections<=previous||recovering||route.request().method()!=='GET') return route.continue();
       await route.fulfill({status:200,json:{rooms:[{id:general,name:'General'},{name:'尚未载入的会话'}]}});
     });
     const partialResponse=page.waitForResponse(async response=>
@@ -846,11 +845,17 @@ test('a partial room list after reconnect preserves the open group and draft', a
       (await response.json()).rooms?.some(room=>room.name==='尚未载入的会话'));
     await socket.close();
     await (await partialResponse).finished();
-    // Let the reconnect handler consume the HTTP response before reading the view.
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(page.getByText('会话列表未刷新，仍显示上次加载的会话。',{exact:true})).toBeVisible();
     await expect(heading).toBeVisible();
     await expect(page.getByLabel('消息正文')).toHaveValue(draft);
     await expect(page.getByRole('button',{name:'尚未载入的会话',exact:true})).toHaveCount(0);
+    const retry=page.getByRole('button',{name:'重试会话列表',exact:true});
+    recovering=true;
+    await retry.focus();
+    await retry.press('Enter');
+    await expect(retry).toBeHidden();
+    await expect(page.getByRole('button',{name:group,exact:true})).toBeFocused();
+    await expect(page.getByLabel('消息正文')).toHaveValue(draft);
 
     await page.getByRole('button',{name:'发送',exact:true}).click();
     await expect(page.locator('.message .body').getByText(draft,{exact:true})).toBeVisible();
