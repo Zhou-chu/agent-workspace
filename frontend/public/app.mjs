@@ -1,13 +1,14 @@
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { createTaskArtifactModel } from './task-artifact-model.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createGroupFriendLoader, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, messageFeedRows, timelineMessage, emptyChatPresentation, chatFeedScrollTop, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { icon } from './icons.mjs';
 import { createChatContactsPanel } from './chat-contacts-view.mjs';
+import { createChatGroupForm } from './chat-group-form.mjs';
 import { createChatMentionView } from './chat-mention-view.mjs';
 import { createChatRoomListView } from './chat-room-list-view.mjs';
 import { renderChatMessage } from './chat-message-view.mjs';
-import { createGroupInvites, createManagedMemberPanel, submitGroupCreation } from './managed-groups.mjs';
+import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
 
 const {api,post,uploadAttachment}=createApiClient();
@@ -232,75 +233,14 @@ async function chatPage(target, epoch) {
     void refreshRooms();
   }
 
-  function setRoomControls() {
-    const name = el('input', { required: '', maxlength: managedGroups?'120':'80' });
-    const info = notice('alert');
-    const friends=el('fieldset',{class:'group-create-friends'});
-    const loadFriends=createGroupFriendLoader({
-      active:()=>activeChat()&&!roomCreate.hidden,
-      lookup:()=>api('/api/contacts'),
-      loading:()=>friends.replaceChildren(el('legend',{},'邀请好友'),el('p',{role:'status'},'正在载入好友…')),
-      show:available=>friends.replaceChildren(el('legend',{},'邀请好友'),
-        available.length?el('div',{class:'group-create-choices'},...available.map(friend=>{
-          const pick=el('input',{type:'checkbox',name:'group-friend',value:friend.id});
-          return el('label',{},pick,el('span',{},friend.name));
-        })):el('p',{class:'muted'},'暂无好友，可创建后再邀请。')),
-      report:error=>friends.replaceChildren(el('legend',{},'邀请好友'),
-        el('p',{role:'alert'},'未能载入好友：'+error.message),
-        button('重试加载好友',()=>{void loadFriends();},{class:'subtle'})),
-    });
-    let formGeneration=0;
-    const submit = el('button', { type: 'submit', class: 'primary' }, '创建');
-    const add = el('form', { class: 'inline-form', onsubmit: async event => {
-      event.preventDefault();
-      if(submit.disabled) return;
-      submit.disabled = true;
-      const generation=formGeneration;
-      const epoch=state.epoch;
-      const current=()=>activeChat()&&epoch===state.epoch&&generation===formGeneration&&!roomCreate.hidden;
-      try {
-        info.textContent='';
-        const invitees=Array.from(friends.querySelectorAll('input:checked'),input=>input.value);
-        const result=await submitGroupCreation({
-          post,name:name.value,managed:managedGroups,inviterId:state.session.user.id,
-          invitees,active:activeChat,current,
-        });
-        if(!activeChat()) return;
-        const {room}=result;
-        if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
-        if(result.stale||!current()) {
-          paintRooms();
-          void refreshRooms();
-          return;
-        }
-        if(result.failed) {
-          info.textContent=result.notice;
-          name.value='';
-          for(const input of friends.querySelectorAll('input:checked')) input.checked=false;
-          paintRooms();
-          void refreshRooms();
-          return;
-        }
-        name.value='';
-        roomCreate.hidden=true;
-        createToggle.setAttribute('aria-expanded','false');
-        selectRoom(room.id);
-        void refreshRooms();
-      } catch (error) { if(current()) info.textContent = error.message; }
-      finally { submit.disabled = false; }
-    } }, field('群聊名称', name), managedGroups?friends:null, submit, info);
-    const createToggle = iconButton('新建群聊', 'plus', () => {
-      formGeneration++;
-      roomCreate.hidden = !roomCreate.hidden;
-      createToggle.setAttribute('aria-expanded', String(!roomCreate.hidden));
-      if (!roomCreate.hidden) {name.focus();if(managedGroups) void loadFriends();}
-    }, { class: 'icon-button', 'aria-expanded': 'false' });
-    roomHead.replaceChildren(el('h2', {tabindex:'-1'}, modern?'会话':'群聊'), el('div',{class:'row room-actions'},
-      contacts?.toggle, groupInvites?.toggle, managedGroups||state.session.user.id==='owner'?createToggle:null));
-    roomCreate.hidden = true;
-    roomCreate.replaceChildren(add);
-  }
-  setRoomControls();
+  const {toggle:createToggle}=createChatGroupForm({
+    el,button,iconButton,field,notice,mount:roomCreate,managed:managedGroups,
+    inviterId:state.session.user.id,api,post,active:activeChat,readEpoch:()=>state.epoch,
+    rememberRoom:room=>{if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);},
+    selectRoom,refreshRooms,paintRooms,
+  });
+  roomHead.replaceChildren(el('h2', {tabindex:'-1'}, modern?'会话':'群聊'), el('div',{class:'row room-actions'},
+    contacts?.toggle, groupInvites?.toggle, managedGroups||state.session.user.id==='owner'?createToggle:null));
   state.refreshRooms=refreshRooms;
   state.refreshContacts=contacts?.refresh;
   state.refreshGroupInvites=groupInvites?.refresh;
