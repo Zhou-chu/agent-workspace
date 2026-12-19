@@ -1,3 +1,4 @@
+import { renderDecisionCard } from './decision-card-view.mjs';
 import { renderTaskStatus } from './task-status-view.mjs';
 import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
@@ -5,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, stateLabel, timelineMessage, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, timelineMessage, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -728,25 +729,11 @@ async function decisionsPage(target, epoch) {
     } }, field('来源群聊', room), field('问题', question), field('可选答案', options), submit, info);
     page.append(expandable('新建决定事项', form));
   }
-  page.append(listRows(decisions, decision => {
-    const inline = notice('alert');
-    const actions = el('div', { class: 'row' });
-    if (['open', 'pending'].includes(decision.status)) {
-      for (const choice of decision.options ?? []) actions.append(button(String(choice), async () => {
-        for (const item of actions.children) item.disabled = true;
-        try {
-          await post('/api/decisions/' + encodeURIComponent(decision.id) + '/resolve', { response: choice });
-          if (state.epoch === epoch) await changePage('decisions');
-        } catch (error) { inline.textContent = error.message; }
-        finally { for (const item of actions.children) item.disabled = false; }
-      }));
-    }
-    return el('div', { class: 'stack' },
-      el('div', { class: 'row' }, el('h2', {}, decision.question), el('span', { class: 'badge' }, stateLabel(decision.status))),
-      decision.response != null ? el('p', {}, '已选：' + decision.response) : null,
-      el('p', { class: 'muted' }, (rooms.find(room => room.id === decision.roomId)?.name ?? '') + (decision.taskRef ? ' · 关联任务 ' + decision.taskRef : '')),
-      actions, inline);
-  }, '暂无决定事项。'));
+  page.append(listRows(decisions,decision=>renderDecisionCard(decision,{
+    el,button,notice,roomName:rooms.find(room=>room.id===decision.roomId)?.name??'',
+    active:()=>state.epoch===epoch,
+    submit:(id,response)=>post('/api/decisions/'+encodeURIComponent(id)+'/resolve',{response}),
+  }),'暂无决定事项。'));
 }
 function settingsPage(target,epoch) {
   const session=state.session;

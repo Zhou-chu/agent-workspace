@@ -51,6 +51,7 @@
   "test/core-im-text.test.mjs": "integration",
   "test/core-session-bindings.test.mjs": "integration",
   "test/core-workspace.test.mjs": "integration",
+  "test/decision-card-view-unit.test.mjs": "unit",
   "test/coverage-diagnostics.test.mjs": "unit",
   "test/deploy-bootstrap.test.ps1": "integration",
   "test/deploy-desktop.test.mjs": "unit",

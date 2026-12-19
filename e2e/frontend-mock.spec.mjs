@@ -11,7 +11,7 @@ const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
 
 async function isolatedFrontend({empty=false,unavailable=false,expired=false}={}, check) {
   // No backend is started. Only named, built frontend assets can be served.
-  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','task-create-view.mjs','task-status-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
+  const manifest=['index.html','styles.css','app.mjs','icons.mjs','chat-attachment-status-view.mjs','chat-contacts-view.mjs','chat-feed-view.mjs','chat-group-form.mjs','chat-mention-view.mjs','chat-message-view.mjs','chat-model.mjs','chat-reply-view.mjs','chat-room-list-view.mjs','decision-card-view.mjs','host-model.mjs','managed-groups.mjs','task-artifact-model.mjs','task-artifact-view.mjs','task-create-view.mjs','task-status-view.mjs','api-client.mjs','workspace-navigation.mjs','workspace-settings.mjs','workspace-shell.mjs'];
   const assets=new Map(manifest.map(name=>['/'+name,{
     type:mime[name.slice(name.lastIndexOf('.'))],
     bytes:readFileSync(new URL('../frontend/dist/'+name,import.meta.url)),
@@ -350,5 +350,30 @@ test('task status receipts update the existing card without clearing either draf
     await page.getByRole('button',{name:'请求验收',exact:true}).click();
     await expect(page.getByRole('button',{name:'验收通过',exact:true})).toBeVisible();
     expect(requests).toEqual([{status:'in_progress',expectedVersion:1},{status:'review_requested',expectedVersion:2}]);
+  });
+});
+
+test('resolving a decision preserves the open decision draft',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    const decision={id:'decision-one',roomId:'general',question:'采用哪种方案？',status:'pending',options:['方案甲','方案乙']};
+    const answers=[];
+    await page.route('**/api/decisions',route=>route.fulfill({json:{decisions:[decision]}}));
+    await page.route('**/api/decisions/decision-one/resolve',route=>{
+      const {response}=route.request().postDataJSON();
+      answers.push(response);
+      Object.assign(decision,{status:'resolved',response});
+      return route.fulfill({json:{decision}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'待处理',exact:true}).click();
+    await page.getByText('新建决定事项',{exact:true}).click();
+    await page.getByLabel('问题',{exact:true}).fill('另一件待讨论的事');
+    await page.getByLabel('可选答案',{exact:true}).fill('先做\n后做');
+    await page.getByRole('button',{name:'方案甲',exact:true}).click();
+    await expect(page.getByText('已选：方案甲',{exact:true})).toBeVisible();
+    await expect(page.getByLabel('问题',{exact:true})).toHaveValue('另一件待讨论的事');
+    await expect(page.getByLabel('可选答案',{exact:true})).toHaveValue('先做\n后做');
+    await expect(page.getByRole('button',{name:'方案乙',exact:true})).toHaveCount(0);
+    expect(answers).toEqual(['方案甲']);
   });
 });
