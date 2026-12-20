@@ -106,6 +106,25 @@ export function buildWorkspaceMessagePage(rows, cursor, limit) {
   };
 }
 
+function isWorkspaceThreadRoot(row,roomId) {
+  return Boolean(row && row.room_id===roomId && row.reply_to===null);
+}
+
+// Read-only decision before inserting the message or its reminders.
+export function resolveWorkspaceMessageTargets(roomId,{mentions,replyTo,taskRef},{
+  findActor,hasMember,findThread,hasTask,
+}) {
+  const recipients=[];
+  for (const targetId of mentions) {
+    const target=findActor(targetId);
+    if (!target?.enabled || !hasMember(roomId,targetId)) reject(400,'Mention target is not an enabled room member');
+    recipients.push(target);
+  }
+  if (replyTo && !isWorkspaceThreadRoot(findThread(replyTo),roomId)) reject(400,'Reply must refer to a root message in this room');
+  if (taskRef && !hasTask(roomId,taskRef)) reject(400,'Task must belong to this room');
+  return recipients;
+}
+
 export function planWorkspaceRetraction(row, roomId, actorId) {
   if (!row || row.room_id!==roomId) reject(404,'Message not found');
   if (row.author_id!==actorId) reject(403,'Only the author can retract this message');
@@ -189,6 +208,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     ma.mime attachment_mime,ma.kind attachment_kind,ma.size attachment_size
     FROM messages m JOIN actors a ON a.id=m.author_id LEFT JOIN message_attachments ma ON ma.message_id=m.id`;
   const getMessage = msgId => get(msgSelect + ' WHERE m.id=?', msgId);
+  const findThread = msgId => get('SELECT room_id,reply_to FROM messages WHERE id=?',msgId);
   const task = r => projectWorkspaceTask(r, all('SELECT dependency_id FROM task_dependencies WHERE task_id=? ORDER BY dependency_id',r.id).map(x=>x.dependency_id));
   const decisionSelect = 'SELECT d.*,r.message_ref,COALESCE(a.owner_id,a.id) owner_id FROM decisions d JOIN actors a ON a.id=d.author_id LEFT JOIN decision_requests r ON r.decision_id=d.id';
   const getDecision = decisionId => get(decisionSelect + ' WHERE d.id=?',decisionId);
@@ -344,10 +364,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     listMessages(a,roomId,input) {
       requireMembership(a,roomId);
       const thread = optional(input.thread,'thread');
-      if (thread) {
-        const root = get('SELECT room_id,reply_to FROM messages WHERE id=?',thread);
-        if (!root || root.room_id !== roomId || root.reply_to !== null) reject(404, 'Thread not found');
-      }
+      if (thread && !isWorkspaceThreadRoot(findThread(thread),roomId)) reject(404,'Thread not found');
       const consumer = optional(input.consumer,'consumer');
       if (consumer && a.kind !== 'agent') reject(400,'Consumer is only valid for agents');
       const previous = consumer ? get('SELECT cursor FROM chat_consumers WHERE actor_id=? AND consumer_id=? AND room_id=? AND thread=?',a.id,consumer,roomId,thread??'')?.cursor : null;
@@ -370,24 +387,20 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
           if (previous.request_hash!==fingerprint) reject(409,'Request identifier already used for different input');
           return projectWorkspaceMessage(previous);
         }
-        for (const targetId of mentions) {
-          const target = getActor(targetId);
-          if (!target?.enabled || !get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',roomId,targetId)) reject(400,'Mention target is not an enabled room member');
-        }
-        if (replyTo) {
-          const root = getMessage(replyTo);
-          if (!root || root.room_id!==roomId || root.reply_to!==null) reject(400,'Reply must refer to a root message in this room');
-        }
-        if (taskRef && !get('SELECT 1 FROM tasks WHERE room_id=? AND id=?', roomId, taskRef)) reject(400,'Task must belong to this room');
+        const recipients=resolveWorkspaceMessageTargets(roomId,{mentions,replyTo,taskRef},{
+          findActor:getActor,findThread,
+          hasMember:(room,target)=>get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',room,target),
+          hasTask:(room,task)=>get('SELECT 1 FROM tasks WHERE room_id=? AND id=?',room,task),
+        });
         const msgId = id(), stamp = now();
         run('INSERT INTO messages(id,room_id,author_id,request_id,request_hash,body,mentions,reply_to,task_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
           msgId,roomId,a.id,clientRequestId,fingerprint,body,JSON.stringify(mentions),replyTo,taskRef,stamp);
         if (attachment) run('INSERT INTO message_attachments(message_id,id,name,mime,kind,size,sha256) VALUES (?,?,?,?,?,?,?)',
           msgId,attachment.id,attachment.name,attachment.mime,attachment.kind,attachment.size,attachment.sha256);
-        for (const target of mentions) {
+        for (const recipient of recipients) {
           // An agent message is visible, but its execution may not wake a peer
           // until a connector can provide a trusted causal-chain budget.
-          const recipient = getActor(target), reminderId = id();
+          const target=recipient.id, reminderId=id();
           const state = recipient.kind === 'human' ? 'notification' : me.id === OWNER_ID ? 'pending' : 'blocked_no_execution_context';
           run('INSERT INTO reminders VALUES (?,?,?,?,?)',reminderId,msgId,target,state,stamp);
           if (state==='pending' && recipient.ownerId===me.id) bindings.freeze(reminderId,me.id,roomId,target,taskRef);

@@ -92,3 +92,43 @@ test('retraction policy accepts only a matching message from its author and trea
   assert.throws(()=>plan(messageRow,'other'),{status:404,message:'Message not found'});
   assert.throws(()=>plan(messageRow,'r1','u2'),{status:403,message:'Only the author can retract this message'});
 });
+
+test('message target policy validates once and retains only the verified recipients',()=>{
+  const alice={id:'alice',enabled:true,kind:'human'};
+  const bob={id:'bob',enabled:true,kind:'human'};
+  const actorReads=[],memberReads=[],threadReads=[],taskReads=[];
+  const readers={
+    findActor:id=>{actorReads.push(id);return {alice,bob}[id];},
+    hasMember:(room,id)=>{memberReads.push([room,id]);return true;},
+    findThread:id=>{threadReads.push(id);return {room_id:'r1',reply_to:null};},
+    hasTask:(room,id)=>{taskReads.push([room,id]);return true;},
+  };
+  assert.deepEqual(workspace.resolveWorkspaceMessageTargets('r1',{
+    mentions:['alice','bob'],replyTo:'m0',taskRef:'t0',
+  },readers),[alice,bob]);
+  assert.deepEqual([actorReads,memberReads,threadReads,taskReads],[
+    ['alice','bob'],[['r1','alice'],['r1','bob']],['m0'],[['r1','t0']],
+  ]);
+  assert.deepEqual(workspace.resolveWorkspaceMessageTargets('r1',{
+    mentions:[],replyTo:null,taskRef:null,
+  },{}),[]);
+});
+
+test('message target policy stops at the first invalid target before reading later references',()=>{
+  const input={mentions:['alice'],replyTo:'m0',taskRef:'t0'};
+  const fail=()=>assert.fail('unexpected read');
+  const valid={findActor:()=>({id:'alice',enabled:true}),hasMember:()=>true,
+    findThread:()=>({room_id:'r1',reply_to:null}),hasTask:()=>true};
+  for(const readers of [
+    {...valid,findActor:()=>null,hasMember:fail,findThread:fail,hasTask:fail},
+    {...valid,findActor:()=>({enabled:false}),hasMember:fail,findThread:fail,hasTask:fail},
+    {...valid,hasMember:()=>false,findThread:fail,hasTask:fail},
+  ]) assert.throws(()=>workspace.resolveWorkspaceMessageTargets('r1',input,readers),
+    {status:400,message:'Mention target is not an enabled room member'});
+  for(const root of [null,{room_id:'r2',reply_to:null},{room_id:'r1',reply_to:'parent'}])
+    assert.throws(()=>workspace.resolveWorkspaceMessageTargets('r1',input,{
+      ...valid,findThread:()=>root,hasTask:fail,
+    }),{status:400,message:'Reply must refer to a root message in this room'});
+  assert.throws(()=>workspace.resolveWorkspaceMessageTargets('r1',input,{...valid,hasTask:()=>false}),
+    {status:400,message:'Task must belong to this room'});
+});
