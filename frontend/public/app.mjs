@@ -160,7 +160,9 @@ async function chatPage(target, epoch) {
   }) : null;
   const contacts = modern && state.session.user.kind==='human'
     ? createChatContactsPanel({document,el,button,iconButton,notice,listRows,field,api,post,
-      active:()=>chat.isConnected && state.page==='chat',openDirect:room=>{
+      active:()=>chat.isConnected && state.page==='chat',
+      readNavigation:()=>state.epoch+':'+state.mobile,refreshRooms:()=>refreshRooms(),
+      openDirect:room=>{
       if(!state.rooms.some(item=>item.id===room.id)) state.rooms.push(room);
       contacts.close();
       selectRoom(room.id);

@@ -1,6 +1,6 @@
 import { createContactSearch, readContactSearchReceipt, readContactListReceipt, contactAction, createContactActions } from './chat-model.mjs';
 
-export function createChatContactsPanel({document,el,button,iconButton,notice,listRows,field,api,post,active,openDirect}) {
+export function createChatContactsPanel({document,el,button,iconButton,notice,listRows,field,api,post,active,openDirect,readNavigation,refreshRooms}) {
   const panel = el('section', {id:'chat-contacts', class:'contact-panel', 'aria-label':'联系人', hidden:''});
   const info = notice('status');
   const lists = el('div', {class:'contact-sections'});
@@ -17,7 +17,7 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
   const opened = () => active() && !panel.hidden;
   const report = error => {if(opened()) info.textContent=error.message;};
   const actions=createContactActions({
-    post,active:opened,openDirect,showNotice:text=>{info.textContent=text;},report,refresh,
+    post,active:opened,openDirect,readNavigation,refreshRooms,showNotice:text=>{info.textContent=text;},report,refresh,
   });
   const restoreAction = (container, render) => {
     const focused = container.contains(document.activeElement) ? document.activeElement : null;

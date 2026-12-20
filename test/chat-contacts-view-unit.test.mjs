@@ -6,7 +6,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const person={id:'bob',name:'Bob'};
 const contactList=(friends=[])=>({friends,incoming:[],outgoing:[]});
 
-async function fixture({api,post}){
+async function fixture({api,post,readNavigation=()=>0,refreshRooms=()=>{}}){
   const {createChatContactsPanel}=await import('../frontend/public/chat-contacts-view.mjs');
   const {window}=new JSDOM();
   const {document}=window;
@@ -25,7 +25,7 @@ async function fixture({api,post}){
     document,el,button,iconButton:(label,_glyph,action,attrs)=>button(label,action,attrs),
     notice:role=>el('div',{role}),field:(label,input)=>el('label',{},label,input),
     listRows:(items,row,empty)=>items.length?el('ul',{},...items.map(item=>el('li',{},row(item)))):el('p',{},empty),
-    api,post,active:()=>true,openDirect:room=>opened.push(room),
+    api,post,readNavigation,refreshRooms,active:()=>true,openDirect:room=>opened.push(room),
   });
   document.body.append(contents.toggle,contents.panel);
   return {...contents,document,window,opened,query:contents.panel.querySelector('input')};
@@ -160,3 +160,28 @@ test('a relationship invalidation discards an older in-flight list before the re
   assert.equal(f.document.activeElement.dataset.contact,'bob');
   assert.doesNotMatch(f.panel.textContent,/Outdated friend/);
 });
+
+for(const failed of [false,true]){
+  test(`a delayed direct-chat ${failed?'failure':'receipt'} respects newer navigation`,async()=>{
+    let navigation=0, refreshes=0;
+    const pending=Promise.withResolvers();
+    const room={id:'direct-1',kind:'direct',peer:person};
+    const f=await fixture({
+      api:async()=>contactList([person]),post:()=>pending.promise,
+      readNavigation:()=>navigation,refreshRooms:()=>{refreshes++;},
+    });
+    f.toggle.click();
+    await tick();
+    const action=f.panel.querySelector('[data-contact="bob"]');
+    action.click();
+    assert.equal(action.disabled,true);
+    navigation++;
+    if(failed) pending.reject(new Error('Old direct request failed'));
+    else pending.resolve({room});
+    await tick();
+    assert.deepEqual(f.opened,[]);
+    assert.equal(refreshes,failed?0:1);
+    assert.doesNotMatch(f.panel.textContent,/Old direct request failed/);
+    assert.equal(action.disabled,false);
+  });
+}

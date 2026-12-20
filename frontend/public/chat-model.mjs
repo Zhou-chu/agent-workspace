@@ -415,7 +415,7 @@ export function requireDirectRoomReceipt(response, humanId) {
 
 // A server action may finish after the contacts panel is dismissed, but its
 // receipt must not navigate or write notices in a later opening of the panel.
-export function createContactActions({post,active,openDirect,showNotice,report,refresh}) {
+export function createContactActions({post,active,openDirect,showNotice,report,refresh,readNavigation=()=>0,refreshRooms=()=>{}}) {
   let generation=0, pending=false;
   return {
     retireView(){generation++;},
@@ -423,6 +423,8 @@ export function createContactActions({post,active,openDirect,showNotice,report,r
       const action=contactAction(status);
       if(!action||pending||!active()) return;
       const started=generation;
+      const navigation=readNavigation();
+      const canNavigate=()=>readNavigation()===navigation;
       const current=()=>active()&&started===generation;
       pending=true;
       try {
@@ -430,13 +432,16 @@ export function createContactActions({post,active,openDirect,showNotice,report,r
         const response=await post(action.path,{humanId});
         if(!current()) return;
         if(status==='friend') {
-          openDirect(requireDirectRoomReceipt(response,humanId));
+          const room=requireDirectRoomReceipt(response,humanId);
+          // Keep the created room discoverable, without replacing a newer chat.
+          if(canNavigate()) openDirect(room);
+          else await refreshRooms();
         } else {
           showNotice(contactReceiptNotice(response,humanId,status));
           await refresh();
         }
       } catch(error) {
-        if(current()) report(error);
+        if(current()&&(status!=='friend'||canNavigate())) report(error);
       } finally {
         pending=false;
       }
