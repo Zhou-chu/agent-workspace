@@ -146,13 +146,16 @@ async function chatPage(target, epoch) {
   const managedUI = {el,button,iconButton,notice,listRows,humanTime,field,api,post};
   const groupInvites = managedGroups ? createGroupInvites(managedUI,{
     userId:state.session.user.id,active:()=>activeChat(),
-    openRoom:async id=>{
-      try {
-        const {room}=await api('/api/im/groups/'+encodeURIComponent(id));
-        if(!activeChat()) return;
-        if(!state.rooms.some(item=>item.id===id)) state.rooms.push(room);
-        selectRoom(id);
-      } finally {void refreshRooms();}
+    readNavigation:()=>state.epoch+':'+state.mobile,refreshRooms:()=>refreshRooms(),
+    openRoom:async (id,current)=>{
+      const {room}=await api('/api/im/groups/'+encodeURIComponent(id))??{};
+      if(!current()) return false;
+      if(room?.id!==id||room.kind!=='group'||room.managed!==true||typeof room.name!=='string'||!room.name.trim()) {
+        throw new Error('未确认群聊信息。');
+      }
+      if(!state.rooms.some(item=>item.id===id)) state.rooms.push(room);
+      selectRoom(id);
+      return true;
     },
   }) : null;
   const contacts = modern && state.session.user.kind==='human'

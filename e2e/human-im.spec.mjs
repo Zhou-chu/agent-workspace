@@ -483,7 +483,36 @@ for (const removalView of ['live','after mobile reconnect','while settings is op
       const managedRoom = (await api(alice,'/api/rooms')).rooms.find(room=>room.name===roomName);
       expect(managedRoom?.managed).toBe(true);
       await expect(button(bob,roomName)).toHaveCount(0);
-      await acceptInvitation(bob,roomName);
+      if(removalView==='live') {
+        // Hold the accepted group's details while Bob explicitly returns to General.
+        const request=Promise.withResolvers(),release=Promise.withResolvers();
+        const groupPath='/api/im/groups/'+encodeURIComponent(managedRoom.id);
+        await bob.route('**'+groupPath,async route=>{
+          const response=await route.fetch();
+          request.resolve();
+          await release.promise;
+          await route.fulfill({response});
+        },{times:1});
+        try {
+          await button(bob,'群聊邀请').click();
+          await bob.getByRole('listitem').filter({hasText:roomName}).getByRole('button',{name:'接受群聊邀请',exact:true}).click();
+          await request.promise;
+          await button(bob,'General').click();
+          await bob.getByLabel('消息正文').fill('留在原会话的草稿');
+          const refreshed=bob.waitForResponse(response=>new URL(response.url()).pathname==='/api/im/group-invites');
+          release.resolve();
+          expect((await refreshed).ok()).toBe(true);
+          await expect(bob.getByRole('heading',{name:'General',exact:true})).toBeVisible();
+          await expect(bob.getByLabel('消息正文')).toHaveValue('留在原会话的草稿');
+          await expect(button(bob,'群聊邀请')).toHaveAttribute('aria-expanded','true');
+          await expect(button(bob,'接受群聊邀请')).toHaveCount(0);
+          await button(bob,'群聊邀请').click();
+          await button(bob,roomName).click();
+          await expect(bob.getByRole('heading',{name:roomName,exact:true})).toBeVisible();
+        } finally {release.resolve();}
+      } else {
+        await acceptInvitation(bob,roomName);
+      }
 
     });
 

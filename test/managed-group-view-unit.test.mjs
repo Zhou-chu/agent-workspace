@@ -87,6 +87,27 @@ for(const action of ['accept','decline']){
   });
 }
 
+test('late invitation confirmation keeps a newer conversation selected',async()=>{
+  const answer=Promise.withResolvers();
+  const opens=[], updates=[];
+  let navigation=1;
+  const f=uiFixture({api:async(path,options)=>options?answer.promise:{invites:[invitation]}});
+  const view=createGroupInvites(f.ui,{userId:'me',active:()=>true,readNavigation:()=>navigation,
+    openRoom:id=>{opens.push(id);return true;},refreshRooms:()=>updates.push('refresh')});
+  f.document.body.append(view.toggle,view.panel);
+  view.toggle.click();
+  await settle();
+  f.find(view.panel,'接受群聊邀请').click();
+  navigation++;
+  answer.resolve({invite:{...invitation,status:'accepted'}});
+  await settle();
+  assert.deepEqual(opens,[]);
+  assert.deepEqual(updates,['refresh']);
+  assert.equal(view.panel.hidden,false);
+  assert.match(view.panel.textContent,/已加入群聊/);
+  assert.equal(f.find(view.panel,'接受群聊邀请'),undefined);
+});
+
 test('member may cancel leaving and only a matching receipt removes the room',async()=>{
   let response={roomId:'another room',userId:'me'};
   const f=memberFixture({post:async()=>response});

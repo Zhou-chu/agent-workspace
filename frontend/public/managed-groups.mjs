@@ -161,16 +161,17 @@ export function createGroupRefresh({active, load, publish, report}) {
   };
 }
 
-export function createGroupInvites(ui, {userId, active, openRoom}) {
+export function createGroupInvites(ui, {userId, active, openRoom, readNavigation=()=>null, refreshRooms=()=>{}}) {
   const {el,iconButton,notice,api}=ui;
   const content=el('div',{class:'group-invite-content'});
   const info=notice('status'), loadError=notice('status');
   const panel=el('section',{id:'group-invites','aria-label':'群聊邀请',class:'contact-panel',hidden:''},info,loadError,content);
-  let working=false, last, rows=[];
+  let working=false, last, rows=[], panelRevision=0;
   const receipts=createInviteReceipts();
   const opened=()=>active()&&!panel.hidden;
   const badge=el('span',{class:'group-invite-badge','aria-hidden':'true',hidden:''});
   const toggle=iconButton('群聊邀请','chat',()=>{
+    panelRevision++;
     panel.hidden=!panel.hidden;
     toggle.setAttribute('aria-expanded',String(!panel.hidden));
     if(opened()) paint();
@@ -178,6 +179,7 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
   },{class:'icon-button group-invite-toggle','aria-controls':panel.id,'aria-expanded':'false'});
   toggle.append(badge);
   function close() {
+    panelRevision++;
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
   }
@@ -186,6 +188,8 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
   });
   async function onAction(invite,action,control) {
     if(working||receipts.has(invite.id)) return;
+    const turn=readNavigation(), revision=panelRevision;
+    const current=()=>opened()&&turn===readNavigation()&&revision===panelRevision;
     working=true;
     control.disabled=true;
     info.textContent='';
@@ -197,10 +201,11 @@ export function createGroupInvites(ui, {userId, active, openRoom}) {
       if(action==='accept') {
         info.textContent='已加入群聊。';
         try {
-          await openRoom(invite.roomId);
-          if(active()) close();
+          if(current() && await openRoom(invite.roomId,current)!==false && active() && revision===panelRevision) close();
         } catch {
-          if(opened()) info.textContent='已加入群聊，但未能打开。请从会话列表重新打开。';
+          if(current()) info.textContent='已加入群聊，但未能打开。请从会话列表重新打开。';
+        } finally {
+          if(active()) void refreshRooms();
         }
         await refresh();
       } else {
