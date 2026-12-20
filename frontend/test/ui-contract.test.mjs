@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as chatModel from '../public/chat-model.mjs';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, readCursorInChatViewport, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, createChatMemberToggle, readCursorInChatViewport, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -1573,4 +1573,42 @@ test('read cursor requires the active chat surface to show its latest message', 
   assert.equal(readCursorInChatViewport({ ...state, active: false }), null);
   feed.isConnected = false;
   assert.equal(readCursorInChatViewport(state), null);
+});
+
+test('group member toggle prevents duplicate requests and ignores a response after navigation',async()=>{
+  let active=true, resolve;
+  const requests=[],errors=[];
+  let refreshes=0;
+  const control={disabled:false};
+  const toggle=createChatMemberToggle({
+    active:()=>active, post:payload=>{requests.push(payload);return new Promise(r=>{resolve=r;});},
+    refresh:()=>{refreshes++;}, report:error=>errors.push(error),
+  })('agent-1',false);
+  const pending=toggle({currentTarget:control});
+  assert.equal(control.disabled,true);
+  await toggle({currentTarget:control});
+  assert.deepEqual(requests,[{agentId:'agent-1',member:true}]);
+  active=false;
+  resolve();
+  await pending;
+  assert.equal(refreshes,0);
+  assert.deepEqual(errors,[]);
+});
+
+test('group member toggle refreshes after success and permits retry after failure',async()=>{
+  const requests=[],errors=[];
+  let refreshes=0;
+  const control={disabled:false};
+  const toggle=createChatMemberToggle({
+    active:()=>true, post:async payload=>{requests.push(payload);if(requests.length===1) throw new Error('网络失败');},
+    refresh:()=>{refreshes++;}, report:error=>errors.push(error.message),
+  })('agent-2',true);
+  await toggle({currentTarget:control});
+  assert.equal(control.disabled,false);
+  assert.deepEqual(errors,['网络失败']);
+  assert.equal(refreshes,0);
+  await toggle({currentTarget:control});
+  assert.equal(refreshes,1);
+  assert.deepEqual(requests,[{agentId:'agent-2',member:false},{agentId:'agent-2',member:false}]);
+  assert.equal(control.disabled,false);
 });

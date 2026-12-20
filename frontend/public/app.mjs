@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, readCursorInChatViewport, humanTime } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, createChatMemberToggle, readCursorInChatViewport, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -356,17 +356,15 @@ async function chatPage(target, epoch) {
         mentionView.setMembers(next);
         const ids=new Set(next.map(actor=>actor.id));
         const alert = notice('alert');
+        const toggleMember=createChatMemberToggle({
+          active,post:payload=>post(roomPath+'/members',payload),refresh:refreshMembers,
+          report:error=>{alert.textContent=error.message;},
+        });
         const rows = el('div', { class: 'stack' }, ...next.filter(actor => actor.kind === 'human').map(actor => el('p', {}, `${actor.name} · 人类`)));
         for (const actor of state.session.agents ?? []) {
           const member = ids.has(actor.id);
           rows.append(el('div', { class: 'row' }, el('span', {}, `${actor.name} · Agent · 所属人类：${state.session.user.name}`),
-            state.session.user.kind === 'human' && actor.enabled !== false ? button(member ? '移出群聊' : '加入群聊', async event => {
-              const control = event.currentTarget;
-              control.disabled = true;
-              try { await post(roomPath + '/members', { agentId: actor.id, member: !member }); await refreshMembers(); }
-              catch (error) { alert.textContent = error.message; }
-              finally { control.disabled = false; }
-            }) : null));
+            state.session.user.kind === 'human' && actor.enabled !== false ? button(member ? '移出群聊' : '加入群聊', toggleMember(actor.id,member)) : null));
         }
         memberPanel.replaceChildren(el('h2', {}, '群成员'), rows, alert);
       },

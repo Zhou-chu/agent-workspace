@@ -396,6 +396,22 @@ function readRoomMemberSnapshot(receipt) {
   return members.filter(member=>member.enabled);
 }
 
+export function createChatMemberToggle({active,post,refresh,report}) {
+  return (agentId,member)=>async event=>{
+    const control=event.currentTarget;
+    if(!active()||control.disabled) return;
+    control.disabled=true;
+    try {
+      await post({agentId,member:!member});
+      if(active()) await refresh();
+    } catch(error) {
+      if(active()) report(error);
+    } finally {
+      control.disabled=false;
+    }
+  };
+}
+
 export function createRoomMemberRefresh({active,load,publish,report}) {
   let sequence=0;
   return async function refresh() {
