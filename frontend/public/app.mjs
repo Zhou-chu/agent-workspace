@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, readCursorInChatViewport, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -295,12 +295,9 @@ async function chatPage(target, epoch) {
     });
     let renderedCursor=null, renderedCount=0;
     const acknowledgeRead=createReadAcknowledger({
-      visibleCursor:()=>visibleReadCursor({
-        active:modern&&marker===state.epoch&&feed.isConnected,
-        focused:document.hasFocus(), visible:document.visibilityState==='visible',
-        conversationVisible:state.mobile||!document.defaultView?.matchMedia?.('(max-width: 760px)').matches,
-        atBottom:feed.scrollHeight-feed.scrollTop-feed.clientHeight<16,
-        thread, cursor:renderedCursor, rendered:renderedCount,
+      visibleCursor:()=>readCursorInChatViewport({
+        document,feed,active:modern&&marker===state.epoch,mobile:state.mobile,
+        thread,cursor:renderedCursor,rendered:renderedCount,
       }),
       send:async cursor=>requireReadReceipt(await post(roomPath+'/read',{cursor}),room.id,cursor),
       onAccepted:()=>{void refreshRooms();},

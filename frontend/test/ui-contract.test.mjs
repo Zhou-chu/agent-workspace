@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as chatModel from '../public/chat-model.mjs';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, readCursorInChatViewport, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -1553,4 +1553,24 @@ test('room refresh reports only the latest failure and a retry can reconcile the
   assert.deepEqual(events,['latest']);
   await refresh();
   assert.deepEqual(events,['latest',rooms]);
+});
+
+test('read cursor requires the active chat surface to show its latest message', () => {
+  let narrow = true;
+  const document = {
+    hasFocus: () => true, visibilityState: 'visible',
+    defaultView: { matchMedia: () => ({ matches: narrow }) },
+  };
+  const feed = { isConnected: true, scrollHeight: 200, scrollTop: 85, clientHeight: 100 };
+  const state = { document, feed, active: true, mobile: false, cursor: '21', rendered: 4 };
+  assert.equal(readCursorInChatViewport(state), null, 'mobile room picker is showing');
+  assert.equal(readCursorInChatViewport({ ...state, mobile: true }), '21');
+  narrow = false;
+  assert.equal(readCursorInChatViewport(state), '21');
+  feed.scrollTop = 84;
+  assert.equal(readCursorInChatViewport(state), null, '16px is outside the bottom tolerance');
+  feed.scrollTop = 85;
+  assert.equal(readCursorInChatViewport({ ...state, active: false }), null);
+  feed.isConnected = false;
+  assert.equal(readCursorInChatViewport(state), null);
 });

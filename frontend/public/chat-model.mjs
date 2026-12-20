@@ -221,6 +221,16 @@ export function visibleReadCursor({ active, focused, visible, conversationVisibl
     typeof cursor === 'string' && /^[1-9]\d*$/.test(cursor) && rendered > 0 ? cursor : null;
 }
 
+export function readCursorInChatViewport({ document, feed, active, mobile, thread, cursor, rendered }) {
+  return visibleReadCursor({
+    active:active&&feed.isConnected,
+    focused:document.hasFocus(), visible:document.visibilityState==='visible',
+    conversationVisible:mobile||!document.defaultView?.matchMedia?.('(max-width: 760px)').matches,
+    atBottom:feed.scrollHeight-feed.scrollTop-feed.clientHeight<16,
+    thread,cursor,rendered,
+  });
+}
+
 export function requireReadReceipt(receipt, roomId, requestedCursor) {
   const cursor=receipt?.cursor;
   if(receipt?.roomId!==roomId||typeof cursor!=='string'||
