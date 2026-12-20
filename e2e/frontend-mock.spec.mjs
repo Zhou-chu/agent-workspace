@@ -284,6 +284,7 @@ test('task artifact refresh keeps downloadable receipts and retries without resu
     await page.getByRole('button',{name:'添加产物'}).click();
     const retry=page.getByRole('button',{name:'重试加载产物'});
     await expect(retry).toBeVisible();
+    await expect(page.getByText('产物已提交。',{exact:true})).toBeVisible();
     await expect(oldLink).toBeVisible();
     await retry.press('Enter');
     const newLink=page.getByRole('link',{name:'new.md'});

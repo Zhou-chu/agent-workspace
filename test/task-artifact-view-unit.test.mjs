@@ -77,6 +77,7 @@ test('confirmed artifact write preserves a newer draft and a failed refresh reta
   assert.equal(f.body.value,'第二份草稿');
   assert.equal(f.view.querySelector('a').textContent,'说明.md');
   assert.match(f.view.textContent,/产物列表未刷新：列表暂不可读/);
+  assert.equal(f.view.querySelector('[role=status]').textContent,'产物已提交。');
 });
 
 test('write failures retain the draft and reuse the id only for the same submission',async()=>{

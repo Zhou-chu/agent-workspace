@@ -42,22 +42,24 @@ export function renderTaskArtifacts(task,{el,button,field,notice,listRows,api,po
     const name=el('input',{required:'',maxlength:'120',placeholder:'review.txt / report.md'});
     const kind=el('select',{},el('option',{value:'text'},'纯文本 (.txt)'),el('option',{value:'markdown'},'Markdown (.md)'));
     const text=el('textarea',{required:'',maxlength:'24576'});
-    const submit=el('button',{type:'submit'},'添加产物');
+    const submit=el('button',{type:'submit'},'添加产物'), status=notice('status');
     const form=el('form',{class:'inline-form',onsubmit:async event=>{
       event.preventDefault();
       if(submit.disabled) return;
       submit.disabled=true;
       feedback.textContent='';
+      status.textContent='';
       const draft=()=>({name:name.value,kind:kind.value,text:text.value});
       try {
         const receipt=await model.submit(draft(),draft);
         if(!receipt||!live()) return;
         if(receipt.reset) form.reset();
+        status.textContent='产物已提交。';
         await refresh();
       } catch(error) {
         if(live()) feedback.textContent=error.message;
       } finally { submit.disabled=false; }
-    }},field('文件名',name),field('文件类型',kind),field('产物正文',text),submit,feedback);
+    }},field('文件名',name),field('文件类型',kind),field('产物正文',text),submit,status,feedback);
     details.append(form);
   }
   return details;
