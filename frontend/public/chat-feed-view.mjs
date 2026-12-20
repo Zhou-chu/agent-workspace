@@ -1,4 +1,4 @@
-import { messageFeedRows, emptyChatPresentation, chatFeedScrollTop } from './chat-model.mjs';
+import { messageFeedRows, emptyChatPresentation, chatFeedScrollTop, loadConversationHistory, applyHistoryBatch } from './chat-model.mjs';
 
 export function createChatFeedView({document,feed,el,button,icon,thread,direct,managed,readScroll,loadMore,renderMessage}) {
   let restoreScroll = true;
@@ -36,4 +36,25 @@ export function createChatFeedView({document,feed,el,button,icon,thread,direct,m
     restoreScroll = false;
   }
   return {paint, restoringScroll:()=>restoreScroll};
+}
+
+
+export function createChatHistoryLoader({state,info,active,catchUp,threadId,load,renderedCursor,paint,markRendered,onExpired}) {
+  return async (explicit,fromStart)=>{
+    try {
+      const batch=await loadConversationHistory(load,state,{active,threadId,catchUp,fromStart});
+      if(!batch||!active()) return;
+      if(applyHistoryBatch(state,batch,renderedCursor())) paint(state.items,state.hasMore);
+      markRendered();
+      if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
+        info.textContent='';
+        delete info.dataset.error;
+      }
+    } catch (error) {
+      if(!active()) return;
+      if(error.status===401) return onExpired();
+      info.dataset.error='refresh';
+      info.textContent=`消息未刷新：${error.message}`;
+    }
+  };
 }

@@ -6,9 +6,9 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
-import { createChatFeedView } from './chat-feed-view.mjs';
+import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
 import { createChatContactsPanel } from './chat-contacts-view.mjs';
 import { createChatGroupForm } from './chat-group-form.mjs';
@@ -314,29 +314,15 @@ async function chatPage(target, epoch) {
       renderedCount=state.items.length;
       void acknowledgeRead();
     }
-    const refresh = createHistoryRefreshQueue({
-      active: () => marker === state.epoch, modern, hasMore: () => state.hasMore, load: loadHistory,
+    const active=()=>marker===state.epoch;
+    const loadHistory=createChatHistoryLoader({
+      state,info,active,catchUp:modern&&direct&&!thread,threadId:thread?.id,
+      load:query=>api(path+'?'+query),renderedCursor:()=>renderedCursor,paint:feedView.paint,markRendered,
+      onExpired:()=>mountLogin('登录已失效，请重新登录。'),
     });
-    async function loadHistory(explicit, fromStart) {
-      try {
-        const catchUp=modern&&direct&&!thread;
-        const batch=await loadConversationHistory(query=>api(path+'?'+query),state,{
-          active:()=>marker===state.epoch,threadId:thread?.id,catchUp,fromStart,
-        });
-        if(!batch||marker!==state.epoch) return;
-        if(applyHistoryBatch(state,batch,renderedCursor)) feedView.paint(state.items,state.hasMore);
-        markRendered();
-        if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
-          info.textContent='';
-          delete info.dataset.error;
-        }
-      } catch (error) {
-        if (marker !== state.epoch) return;
-        if (error.status === 401) return mountLogin('登录已失效，请重新登录。');
-        info.dataset.error = 'refresh';
-        info.textContent = `消息未刷新：${error.message}`;
-      }
-    }
+    const refresh = createHistoryRefreshQueue({
+      active, modern, hasMore: () => state.hasMore, load: loadHistory,
+    });
     const mediaStatus=notice('status');
     const uploadStatuses=el('div',{'aria-live':'polite'});
     const attachmentStatus=createAttachmentStatusView({

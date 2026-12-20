@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
-import {createChatFeedView} from '../frontend/public/chat-feed-view.mjs';
+import {createChatFeedView,createChatHistoryLoader} from '../frontend/public/chat-feed-view.mjs';
 
 function fixture(saved=null) {
   const {document}=new JSDOM().window;
@@ -65,4 +65,55 @@ test('initial scroll uses the saved position and later paint follows only near t
   f.feed.scrollTop=480;
   f.view.paint([a,b],false);
   assert.equal(f.feed.scrollTop,700);
+});
+
+test('history refresh keeps the visible feed on failure and clears the error after recovery',async()=>{
+  const {document}=new JSDOM().window, info=document.createElement('div');
+  const state={items:[a],cursor:'1',hasMore:false};
+  const painted=[], observed=[];
+  let fail=true;
+  const load=createChatHistoryLoader({
+    state,info,active:()=>true,catchUp:false,threadId:'topic',
+    load:async query=>{
+      assert.equal(query.get('after'),'1');
+      assert.equal(query.get('thread'),'topic');
+      if(fail) throw Error('暂不可用');
+      return {messages:[b],nextCursor:'2',hasMore:false};
+    },
+    renderedCursor:()=> '1',paint:(items,hasMore)=>painted.push([items,hasMore]),
+    markRendered:()=>observed.push(state.cursor),onExpired:()=>assert.fail(),
+  });
+  await load(false,false);
+  assert.deepEqual(state.items,[a]);
+  assert.deepEqual(painted,[]);
+  assert.deepEqual(observed,[]);
+  assert.equal(info.dataset.error,'refresh');
+  assert.match(info.textContent,/消息未刷新：暂不可用/);
+  fail=false;
+  await load(false,false);
+  assert.deepEqual(painted,[[[a,b],false]]);
+  assert.deepEqual(observed,['2']);
+  assert.equal(info.textContent,'');
+  assert.equal(info.dataset.error,undefined);
+});
+
+test('only expiration of the current history view asks for login',async()=>{
+  const {document}=new JSDOM().window, info=document.createElement('div');
+  const state={items:[a],cursor:'1',hasMore:false};
+  let active=true, expired=0;
+  const receipt=Promise.withResolvers();
+  const load=createChatHistoryLoader({
+    state,info,active:()=>active,catchUp:false,load:()=>receipt.promise,
+    renderedCursor:()=> '1',paint:()=>assert.fail(),markRendered:()=>assert.fail(),
+    onExpired:()=>expired++,
+  });
+  const pending=load(true,false);
+  active=false;
+  receipt.reject(Object.assign(Error('expired'),{status:401}));
+  await pending;
+  assert.equal(expired,0);
+  active=true;
+  await load(true,false);
+  assert.equal(expired,1);
+  assert.equal(info.textContent,'');
 });
