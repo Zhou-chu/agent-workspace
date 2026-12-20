@@ -204,9 +204,10 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const canReadRoom = (a,r) => Boolean(a?.id && getActor(a.id)?.enabled && contacts.visible(a.id,r) &&
     get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',r,a.id));
   const attachmentFor = messageId => get('SELECT id,name,mime,kind,size,sha256 FROM message_attachments WHERE message_id=?',messageId);
-  const msgSelect = `SELECT m.*,a.name author_name,a.kind author_kind,ma.id attachment_id,ma.name attachment_name,
-    ma.mime attachment_mime,ma.kind attachment_kind,ma.size attachment_size
-    FROM messages m JOIN actors a ON a.id=m.author_id LEFT JOIN message_attachments ma ON ma.message_id=m.id`;
+  const messageColumns = `m.*,a.name author_name,a.kind author_kind,ma.id attachment_id,ma.name attachment_name,
+    ma.mime attachment_mime,ma.kind attachment_kind,ma.size attachment_size`;
+  const messageSource = `FROM messages m JOIN actors a ON a.id=m.author_id LEFT JOIN message_attachments ma ON ma.message_id=m.id`;
+  const msgSelect = `SELECT ${messageColumns} ${messageSource}`;
   const getMessage = msgId => get(msgSelect + ' WHERE m.id=?', msgId);
   const findThread = msgId => get('SELECT room_id,reply_to FROM messages WHERE id=?',msgId);
   const task = r => projectWorkspaceTask(r, all('SELECT dependency_id FROM task_dependencies WHERE task_id=? ORDER BY dependency_id',r.id).map(x=>x.dependency_id));
@@ -410,8 +411,11 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     listReminders(a) {
       requireActor(a);
-      return all('SELECT r.* FROM reminders r JOIN messages m ON m.id=r.message_id JOIN members mem ON mem.room_id=m.room_id AND mem.actor_id=r.target_id WHERE r.target_id=? ORDER BY r.created_at,r.rowid LIMIT 100',a.id).map(r=>({
-        id:r.id, message:projectWorkspaceMessage(getMessage(r.message_id)), status:r.state, createdAt:r.created_at,
+      return all(`SELECT ${messageColumns},r.id reminder_id,r.state reminder_state,r.created_at reminder_created_at
+        ${messageSource} JOIN reminders r ON r.message_id=m.id
+        JOIN members mem ON mem.room_id=m.room_id AND mem.actor_id=r.target_id
+        WHERE r.target_id=? ORDER BY r.created_at,r.rowid LIMIT 100`,a.id).map(r=>({
+        id:r.reminder_id, message:projectWorkspaceMessage(r), status:r.reminder_state, createdAt:r.reminder_created_at,
       }));
     },
     listTasks(a) {

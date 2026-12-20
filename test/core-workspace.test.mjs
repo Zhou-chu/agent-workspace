@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { openWorkspace } from '../server/workspace.mjs';
 
 test('explicit mentions only; retry returns same message without creating a new reminder', () => {
@@ -125,4 +126,26 @@ test('task decisions keep review distinct from execution and use an atomic versi
   assert.equal(j.status,'review_requested');
   assert.equal(store.updateTask(owner,j.id,{status:'accepted',expectedVersion:j.version}).status,'accepted');
   store.close();
+});
+
+test('reminder inbox loads messages in one snapshot and preserves recipient order and retraction', t => {
+  const store=openWorkspace(':memory:');
+  t.after(()=>store.close());
+  const owner=store.owner;
+  const {agent}=store.createAgent(owner,{name:'Reviewer'});
+  const {agent:other}=store.createAgent(owner,{name:'Other reviewer'});
+  const first=store.send(owner,'general',{clientRequestId:'inbox-1',body:'Review this',mentions:[agent.id]});
+  store.send(owner,'general',{clientRequestId:'inbox-other',body:'Other request',mentions:[other.id]});
+  const second=store.send(owner,'general',{clientRequestId:'inbox-2',body:'Follow-up',mentions:[agent.id]});
+  const retracted=store.retractMessage(owner,'general',second.id);
+  const sql=[];
+  const original=DatabaseSync.prototype.prepare;
+  const spy=t.mock.method(DatabaseSync.prototype,'prepare',function(query) {
+    sql.push(query);
+    return original.call(this,query);
+  });
+  const inbox=store.listReminders(agent);
+  spy.mock.restore();
+  assert.deepEqual(inbox.map(({message,status})=>[message,status]),[[first,'pending'],[retracted,'cancelled']]);
+  assert.equal(sql.length,2,'one actor check and one inbox snapshot');
 });
