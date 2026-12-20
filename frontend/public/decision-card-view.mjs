@@ -57,6 +57,14 @@ export function renderDecisionCreate({el,field,notice,rooms,preferredRoom,active
       info.textContent='请输入至少两个不同选项。';
       return;
     }
+    if(input.options.length>12) {
+      info.textContent='最多可填写 12 个不同选项。';
+      return;
+    }
+    if(input.options.some(option=>option.length>120)) {
+      info.textContent='每个选项最多 120 个字符。';
+      return;
+    }
     const intent=JSON.stringify(input);
     if(fingerprint!==intent||key===null) {
       key=requestId();

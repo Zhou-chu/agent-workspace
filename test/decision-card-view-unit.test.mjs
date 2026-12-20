@@ -113,3 +113,32 @@ test('a mismatched create receipt cannot refresh a decision list and edited inpu
   assert.deepEqual(calls.map(x=>x.clientRequestId),['key-1','key-2']);
   assert.deepEqual(created,['第二个决定']);
 });
+
+test('invalid option limits are explained before the frontend sends any request',()=>{
+  let attempts=0;
+  const f=creationFixture({submit:async()=>{attempts++;}});
+  const options=f.form.querySelector('textarea');
+  options.value=Array.from({length:13},(_,i)=>'选项 '+i).join('\n');
+  f.send();
+  assert.equal(f.alert(),'最多可填写 12 个不同选项。');
+  options.value='甲'.repeat(121)+'\n乙';
+  f.send();
+  assert.equal(f.alert(),'每个选项最多 120 个字符。');
+  assert.equal(attempts,0);
+  assert.equal(options.value,'甲'.repeat(121)+'\n乙');
+});
+
+test('a retired decision form ignores a confirmed receipt without changing the draft or navigating',async()=>{
+  let active=true, refreshes=0;
+  const deferred=Promise.withResolvers();
+  const f=creationFixture({
+    rooms:[{id:'r1',name:'普通群'},{id:'r2',name:'项目群'}],preferredRoom:'r2',
+    active:()=>active,submit:()=>deferred.promise,onCreated:()=>{refreshes++;},
+  });
+  assert.equal(f.form.querySelector('select').value,'r2');
+  f.send();active=false;
+  deferred.resolve({decision:{...record,roomId:'r2',question:'选择方案',options:['甲','乙']}});
+  await tick();
+  assert.equal(refreshes,0);
+  assert.equal(f.form.querySelector('input').value,'  选择方案  ');
+});
