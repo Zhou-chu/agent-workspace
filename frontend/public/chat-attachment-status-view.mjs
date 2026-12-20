@@ -1,3 +1,5 @@
+import { createAttachmentSender, requireAttachmentReceipt } from './chat-model.mjs';
+
 export function createAttachmentStatusView({document,el,button,panel,focusComposer}) {
   const rows=new Map();
   function getRow(id) {
@@ -32,4 +34,27 @@ export function createAttachmentStatusView({document,el,button,panel,focusCompos
       if(restore) retry.focus({preventScroll:true});
     },
   };
+}
+
+export function createChatAttachmentControls({
+  document,el,button,focusComposer,roomPath,roomId,current,nextRequestId,uploadAttachment,refresh,onExpired,onRefreshError,
+}){
+  const panel=el('div',{'aria-live':'polite'});
+  const status=createAttachmentStatusView({document,el,button,panel,focusComposer});
+  const send=createAttachmentSender({
+    current,nextRequestId,refresh,onExpired,onRefreshError,
+    upload:async(file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),roomId,kind,file),
+    onPending:status.pending,onConfirmed:status.confirmed,onUnconfirmed:status.unconfirmed,
+  });
+  function picker(label,kind,accept) {
+    const input=el('input',{type:'file','aria-label':label,accept,onchange:event=>{
+      const control=event.currentTarget,file=control.files[0];
+      control.value='';
+      void send(file,kind);
+    }});
+    return el('label',{class:'media-picker'},label,input);
+  }
+  return {panel,send,
+    image:picker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
+    file:picker('发送文件','file')};
 }

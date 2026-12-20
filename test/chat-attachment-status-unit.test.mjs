@@ -47,3 +47,48 @@ test('parallel uploads remain separate and background updates never steal focus'
   assert.equal(f.document.activeElement,f.composer);
   assert.equal(f.panel.children.length,0);
 });
+
+test('file picker clears selection and retries the same attachment with the original id',async()=>{
+  const {createChatAttachmentControls}=await import('../frontend/public/chat-attachment-status-view.mjs');
+  const {window}=new JSDOM(),{document}=window;
+  const el=(tag,attrs,...children)=>{
+    const node=document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else if(value!=null) node.setAttribute(key,value);
+    }
+    node.append(...children);
+    return node;
+  };
+  const button=(label,action,attrs)=>el('button',{...attrs,onclick:action},label);
+  const composer=el('textarea',{});
+  const file=new window.File(['xyz'],'notes.txt',{type:'text/plain'});
+  const calls=[];
+  let ids=0, refreshes=0;
+  const controls=createChatAttachmentControls({
+    document,el,button,roomPath:'/api/im/rooms/r1',roomId:'r1',
+    current:()=>true,nextRequestId:()=>String(++ids),focusComposer:()=>composer.focus(),
+    uploadAttachment:async(path,blob,kind,id)=>{
+      calls.push([path,blob,kind,id]);
+      return {message:{id:'m1',roomId:calls.length===1?'wrong':'r1',
+        attachment:{kind,name:file.name,size:file.size}}};
+    },
+    refresh:()=>refreshes++,onExpired:()=>assert.fail(),onRefreshError:()=>assert.fail(),
+  });
+  document.body.append(composer,controls.file,controls.panel);
+  const input=controls.file.querySelector('input');
+  Object.defineProperty(input,'value',{writable:true,value:'C:\\fakepath\\notes.txt'});
+  Object.defineProperty(input,'files',{value:[file]});
+  input.dispatchEvent(new window.Event('change'));
+  assert.equal(input.value,'');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(refreshes,0);
+  const retry=controls.panel.querySelector('button');
+  retry.focus();retry.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,Array(2).fill(['/api/im/rooms/r1/attachments',file,'file','1']));
+  assert.equal(ids,1);
+  assert.equal(refreshes,1);
+  assert.equal(controls.panel.children.length,0);
+  assert.equal(document.activeElement,composer);
+});

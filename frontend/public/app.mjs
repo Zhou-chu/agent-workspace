@@ -3,10 +3,10 @@ import { createTaskList, renderTaskStatus } from './task-status-view.mjs';
 import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
-import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
+import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -324,34 +324,15 @@ async function chatPage(target, epoch) {
       active, modern, hasMore: () => state.hasMore, load: loadHistory,
     });
     const mediaStatus=notice('status');
-    const uploadStatuses=el('div',{'aria-live':'polite'});
-    const attachmentStatus=createAttachmentStatusView({
-      document,el,button,panel:uploadStatuses,focusComposer:()=>input.focus({preventScroll:true}),
-    });
-    const sendMedia=createAttachmentSender({
-      current:()=>marker===state.epoch,
-      nextRequestId:requestId,
-      upload:async (file,kind,id)=>requireAttachmentReceipt(await uploadAttachment(roomPath+'/attachments',file,kind,id),room.id,kind,file),
-      onPending:attachmentStatus.pending,
-      onConfirmed:attachmentStatus.confirmed,
-      refresh:()=>refresh(true,true),
+    const {panel:uploadStatuses,send:sendMedia,image:imagePicker,file:filePicker}=createChatAttachmentControls({
+      document,el,button,roomPath,roomId:room.id,current:active,nextRequestId:requestId,uploadAttachment,
+      focusComposer:()=>input.focus({preventScroll:true}),refresh:()=>refresh(true,true),
       onRefreshError:()=>{
         info.dataset.error='refresh';
         info.textContent='附件已发送，但消息列表未刷新。';
       },
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
-      onUnconfirmed:attachmentStatus.unconfirmed,
     });
-    function mediaPicker(label,kind,accept) {
-      const pick=el('input',{type:'file','aria-label':label,accept,
-        onchange:event=>{
-          const element=event.currentTarget;
-          const file=element.files[0];
-          element.value='';
-          void sendMedia(file,kind);
-        }});
-      return el('label',{class:'media-picker'},label,pick);
-    }
     const record=button('录制语音',createVoiceComposerToggle({
       status:mediaStatus,current:()=>marker===state.epoch,
       supported:()=>navigator.mediaDevices?.getUserMedia&&globalThis.MediaRecorder?.isTypeSupported('audio/webm'),
@@ -363,8 +344,7 @@ async function chatPage(target, epoch) {
       send:sendMedia,
     }),{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
-      mediaPicker('发送图片','image','image/png,image/jpeg,image/webp,image/gif'),
-      mediaPicker('发送文件','file'),record,mediaStatus,uploadStatuses) : null;
+      imagePicker,filePicker,record,mediaStatus,uploadStatuses) : null;
     const submitText=createTextComposerSubmit({
       submit,input,draft,info,isActive:()=>marker===state.epoch,login:mountLogin,
       send:()=>sendTextDraft({
