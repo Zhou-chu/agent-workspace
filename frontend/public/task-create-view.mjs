@@ -1,7 +1,8 @@
 function readCreatedTask(receipt, payload) {
   const task=receipt?.task;
   if(typeof task?.id!=='string'||!task.id.trim()||task.title!==payload.title||
-    task.roomId!==payload.roomId||task.status!=='open'||
+    task.roomId!==payload.roomId||task.status!=='open'||task.description!==payload.description||
+    (task.assigneeId??null)!==(payload.assigneeId??null)||
     !Number.isSafeInteger(task.version)||task.version<1||
     typeof task.createdAt!=='string'||!Number.isFinite(Date.parse(task.createdAt))) {
     throw new Error('任务回执未确认，请先刷新任务列表核对是否已创建。');
@@ -25,11 +26,16 @@ export function renderTaskCreate({el,field,notice,rooms,preferredRoom,session,ac
   const form=el('form',{class:'inline-form',onsubmit:async event=>{
     event.preventDefault();
     if(submit.disabled||!active()) return;
-    submit.disabled=true;
     feedback.textContent='';
     const draft=values();
     const [name,description,roomId,assigneeId]=draft;
     const payload={title:name.trim(),description:description.trim(),roomId,...(assigneeId?{assigneeId}:{})};
+    if(!payload.title){
+      feedback.textContent='请输入任务标题。';
+      title.focus();
+      return;
+    }
+    submit.disabled=true;
     try {
       const receipt=await send(payload);
       if(!active()) return;
