@@ -6,9 +6,10 @@ const alice={id:'alice',name:'Alice',kind:'human'}, bob={id:'bob',name:'Bob',kin
 const time='2026-12-14T15:00:00Z';
 function fixture({relations=[],search=[],rooms=[]}={}){
   let link, roomId, cursor=0, unread=2, fold;
-  const operations=[];
+  const operations=[], reads=[];
   const contacts=openImContacts({exec:()=>{},function:(_name,_options,fn)=>{fold=fn;}},{
     get(sql,...args){
+      reads.push([sql,...args]);
       if(sql.startsWith('SELECT id,name')) return args[0]==='alice'?alice:bob;
       if(sql.startsWith('SELECT requester')) {assert.deepEqual(args,['alice','bob']);return link ? {...link} : undefined;}
       if(sql.startsWith('SELECT room_id FROM direct_rooms')) return roomId?{room_id:roomId}:undefined;
@@ -20,7 +21,7 @@ function fixture({relations=[],search=[],rooms=[]}={}){
     all(sql,...args){
       if(sql.includes('instr(')){operations.push(['search',...args]);return search;}
       if(sql.includes('FROM friendships')) return relations;
-      if(sql.includes('JOIN members')) return rooms;
+      if(sql.includes('JOIN members')) { operations.push(['rooms query',...args]); return rooms; }
       assert.fail('Unexpected contact listing');
     },
     run(sql,...args){
@@ -36,9 +37,9 @@ function fixture({relations=[],search=[],rooms=[]}={}){
       return {changes:1};
     },
     tx:fn=>fn(),requireActor:actor=>actor,requireMembership:(actor,id)=>operations.push(['membership',actor.id,id]),
-    reject:(status,message)=>{throw Object.assign(new Error(message),{status});},now:()=>time,isManaged:id=>id==='study',
+    reject:(status,message)=>{throw Object.assign(new Error(message),{status});},now:()=>time,
   });
-  return {contacts,operations,fold};
+  return {contacts,operations,fold,reads};
 }
 
 test('contact lists keep accepted friends and both request directions separate',()=>{
@@ -73,12 +74,19 @@ test('reciprocal confirmation opens one stable conversation, regardless of calle
   assert.equal(operations.filter(([sql])=>sql.startsWith('INSERT INTO rooms')).length,1);
 });
 
-test('the room list distinguishes managed group names from direct peer names',()=>{
-  const {contacts}=fixture({rooms:[{id:'study',name:'Study',direct_id:null},{id:'dm-bob',name:'Direct conversation',direct_id:'dm-bob',peer_id:'bob',peer_name:'Bob'}]});
+test('the room list projects unread and room type from one listing query',()=>{
+  const {contacts,operations,reads}=fixture({rooms:[
+    {id:'study',name:'Study',direct_id:null,managed:1,unread:3},
+    {id:'lobby',name:'Lobby',direct_id:null,managed:0,unread:0},
+    {id:'dm-bob',name:'Direct conversation',direct_id:'dm-bob',peer_id:'bob',peer_name:'Bob',managed:0,unread:7},
+  ]});
   assert.deepEqual(contacts.rooms(alice),[
-    {id:'study',name:'Study',kind:'group',managed:true,unread:2},
-    {id:'dm-bob',name:'Bob',kind:'direct',peer:{id:'bob',name:'Bob'},unread:2},
+    {id:'study',name:'Study',kind:'group',managed:true,unread:3},
+    {id:'lobby',name:'Lobby',kind:'group',unread:0},
+    {id:'dm-bob',name:'Bob',kind:'direct',peer:{id:'bob',name:'Bob'},unread:7},
   ]);
+  assert.deepEqual(reads,[],'avoid separate synchronous reads for every sidebar row');
+  assert.equal(operations.filter(([name])=>name==='rooms query').length,1);
 });
 
 test('a late read acknowledgement does not rewind the saved unread position',()=>{

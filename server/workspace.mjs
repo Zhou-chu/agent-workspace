@@ -217,7 +217,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     ? actor(get(`SELECT a.* FROM human_sessions s JOIN actors a ON a.id=s.actor_id
       WHERE s.hash=? AND s.expires>? AND a.kind='human' AND a.enabled=1`,digest(token),clock())) ?? null : null;
   const groups=openImGroups(db,{get,all,run,tx,reject,requireActor,now});
-  const contacts=openImContacts(db,{get,all,run,tx,reject,requireActor,requireMembership,now,isManaged:groups.managed});
+  const contacts=openImContacts(db,{get,all,run,tx,reject,requireActor,requireMembership,now});
   const hosts=openHosts(db,{clock,requireOwner,tx});
   const bindings=openSessionBindings(db,{requireOwner,requireMembership,reject,tx});
   return {

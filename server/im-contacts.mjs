@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export function openImContacts(db,{get,all,run,tx,reject,requireActor,requireMembership,now,isManaged}) {
+export function openImContacts(db,{get,all,run,tx,reject,requireActor,requireMembership,now}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS friendships (
       lo TEXT NOT NULL REFERENCES actors(id), hi TEXT NOT NULL REFERENCES actors(id),
@@ -46,9 +46,9 @@ export function openImContacts(db,{get,all,run,tx,reject,requireActor,requireMem
     COALESCE((SELECT cursor FROM human_room_reads WHERE actor_id=? AND room_id=?),0) cursor,
     (SELECT COUNT(*) FROM messages m WHERE m.room_id=? AND m.author_id<>? AND m.retracted_at IS NULL
      AND m.seq>COALESCE((SELECT cursor FROM human_room_reads WHERE actor_id=? AND room_id=?),0)) unread`,id,room,room,id,id,room);
-  const roomInfo=(actor,room,peer)=>({
+  const roomInfo=(room,peer)=>({
     id:room.id,name:peer?.name??room.name,kind:peer?'direct':'group',...(peer?{peer:person(peer)}:{}),
-    ...(!peer&&isManaged(room.id)?{managed:true}:{}), unread:state(actor.id,room.id).unread
+    ...(!peer&&room.managed?{managed:true}:{}), unread:room.unread
   });
   return {
     visible,
@@ -98,23 +98,31 @@ export function openImContacts(db,{get,all,run,tx,reject,requireActor,requireMem
         const actor=getHuman(a),peer=other(actor,id),[lo,hi]=pair(actor.id,id);
         if(!relation(lo,hi)?.accepted_at) reject(404,'Conversation not available');
         const stored=get('SELECT room_id FROM direct_rooms WHERE lo=? AND hi=?',lo,hi);
-        if(stored) return {...roomInfo(actor,{id:stored.room_id},peer),created:false};
+        if(stored) return {...roomInfo({id:stored.room_id,unread:state(actor.id,stored.room_id).unread},peer),created:false};
         const roomId='dm-'+createHash('sha256').update(JSON.stringify([lo,hi])).digest('hex');
         run('INSERT INTO rooms (id,name) VALUES (?,?)',roomId,'Direct conversation');
         run('INSERT INTO direct_rooms (room_id,lo,hi) VALUES (?,?,?)',roomId,lo,hi);
         run('INSERT INTO members (room_id,actor_id) VALUES (?,?),(?,?)',roomId,lo,roomId,hi);
-        return {...roomInfo(actor,{id:roomId},peer),created:true};
+        return {...roomInfo({id:roomId,unread:0},peer),created:true};
       });
     },
     rooms(a){
       const actor=getHuman(a);
-      const rows=all(`SELECT r.id,r.name,d.room_id direct_id,h.id peer_id,h.name peer_name FROM rooms r
+      // One sidebar snapshot: badges and room types are derived in the same query.
+      const rows=all(`SELECT r.id,r.name,d.room_id direct_id,h.id peer_id,h.name peer_name,
+        g.room_id IS NOT NULL managed,
+        (SELECT COUNT(*) FROM messages recent WHERE recent.room_id=r.id
+          AND recent.seq>COALESCE(seen.cursor,0) AND recent.author_id<>m.actor_id
+          AND recent.retracted_at IS NULL) unread
+        FROM rooms r
         JOIN members m ON m.room_id=r.id
         LEFT JOIN direct_rooms d ON d.room_id=r.id
+        LEFT JOIN managed_groups g ON g.room_id=r.id
+        LEFT JOIN human_room_reads seen ON seen.actor_id=m.actor_id AND seen.room_id=r.id
         LEFT JOIN actors h ON h.id=CASE WHEN d.lo=? THEN d.hi ELSE d.lo END
         WHERE m.actor_id=? AND (d.room_id IS NULL OR ? IN (d.lo,d.hi))
         ORDER BY COALESCE(h.name,r.name),r.id`,actor.id,actor.id,actor.id);
-      return rows.map(r=>roomInfo(actor,r,r.direct_id?{id:r.peer_id,name:r.peer_name}:null));
+      return rows.map(r=>roomInfo(r,r.direct_id?{id:r.peer_id,name:r.peer_name}:null));
     },
     markRead(a,roomId,cursor){
       return tx(()=>{
