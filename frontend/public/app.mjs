@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, readCursorInChatViewport, humanTime } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, readCursorInChatViewport, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -329,14 +329,9 @@ async function chatPage(target, epoch) {
       },
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
     });
-    const record=button('录制语音',createVoiceComposerToggle({
+    const record=button('录制语音',createBrowserVoiceComposerToggle({
       status:mediaStatus,current:()=>marker===state.epoch,
-      supported:()=>navigator.mediaDevices?.getUserMedia&&globalThis.MediaRecorder?.isTypeSupported('audio/webm'),
-      acquire:()=>navigator.mediaDevices.getUserMedia({audio:true}),
-      createRecorder:stream=>new MediaRecorder(stream,{mimeType:'audio/webm'}),
-      schedule:setTimeout,cancelTimer:clearTimeout,
       setCancel:cancel=>{state.stopRecording=cancel;},
-      toVoice:chunks=>new File(chunks,'语音消息.webm',{type:'audio/webm'}),
       send:sendMedia,
     }),{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},

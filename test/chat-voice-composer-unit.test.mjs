@@ -86,3 +86,47 @@ test('leaving the room cancels capture and a late permission grant never uploads
   assert.equal(late.rec,undefined);
   assert.deepEqual(late.uploads,[]);
 });
+
+test('browser voice adapter declines unavailable capture before asking permission',async()=>{
+  let requested=0;
+  const status={textContent:''}, control={disabled:false,textContent:'录制语音'};
+  const navigator={mediaDevices:{getUserMedia(){requested++;}}};
+  for(const browser of [{navigator,File}, {navigator,File,MediaRecorder:class {}},
+    {navigator,MediaRecorder:class {static isTypeSupported(){return true;}}},
+    {navigator,File,MediaRecorder:class {static isTypeSupported(){return false;}}}]){
+    const toggle=chat.createBrowserVoiceComposerToggle({browser,status,current:()=>true});
+    await toggle({currentTarget:control});
+    assert.match(status.textContent,/不支持语音录制/);
+    assert.equal(control.disabled,false);
+  }
+  assert.equal(requested,0);
+});
+
+test('browser voice adapter requests audio only and supplies a playable WebM file',async()=>{
+  const sent=[],requests=[];
+  const status={textContent:''},control={disabled:false};
+  const mediaDevices={getUserMedia(options){
+    assert.equal(this,mediaDevices);
+    requests.push(options);
+    return Promise.resolve({getTracks:()=>[]});
+  }};
+  class Recorder extends EventTarget {
+    static isTypeSupported(type){return type==='audio/webm';}
+    state='inactive';
+    constructor(stream,options){super();assert.equal(options.mimeType,'audio/webm');}
+    start(){this.state='recording';}
+    stop(){
+      this.state='inactive';
+      this.dispatchEvent(Object.assign(new Event('dataavailable'),{data:new Blob(['voice'])}));
+      this.dispatchEvent(new Event('stop'));
+    }
+  }
+  const toggle=chat.createBrowserVoiceComposerToggle({
+    browser:{navigator:{mediaDevices},MediaRecorder:Recorder,File,setTimeout,clearTimeout},
+    status,current:()=>true,setCancel(){},send:(file,kind)=>sent.push([file.type,file.size,kind]),
+  });
+  await toggle({currentTarget:control});
+  await toggle({currentTarget:control});
+  assert.deepEqual(requests,[{audio:true}]);
+  assert.deepEqual(sent,[['audio/webm',5,'voice']]);
+});

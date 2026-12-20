@@ -655,6 +655,23 @@ export async function requestVoiceCapture({acquire,current,createRecorder,schedu
   }
 }
 
+export function createBrowserVoiceComposerToggle({browser=globalThis,status,current,setCancel,send}){
+  const media=browser.navigator?.mediaDevices;
+  const Recorder=browser.MediaRecorder;
+  const VoiceFile=browser.File;
+  const mimeType='audio/webm';
+  return createVoiceComposerToggle({
+    status,current,setCancel,send,
+    supported:()=>typeof media?.getUserMedia==='function'&&typeof Recorder==='function'&&
+      typeof VoiceFile==='function'&&Recorder.isTypeSupported?.(mimeType)===true,
+    acquire:()=>media.getUserMedia({audio:true}),
+    createRecorder:stream=>new Recorder(stream,{mimeType}),
+    schedule:(callback,delay)=>browser.setTimeout(callback,delay),
+    cancelTimer:timer=>browser.clearTimeout(timer),
+    toVoice:chunks=>new VoiceFile(chunks,'语音消息.webm',{type:mimeType}),
+  });
+}
+
 export function createVoiceComposerToggle({status,current,supported,acquire,createRecorder,schedule,cancelTimer,setCancel,toVoice,send}){
   let recording;
   return async event=>{
