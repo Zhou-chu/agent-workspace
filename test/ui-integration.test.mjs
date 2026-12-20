@@ -304,7 +304,32 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
     h.field('问题', 'Choose a review outcome');
     h.submit(h.field('可选答案', 'A').form);
     await h.text('请输入至少两个');
-    h.submit(h.field('可选答案', 'A\nB').form);
+    const beforeCreate = h.requests.length;
+    let loseDecisionReceipt = true;
+    h.intercept(async (call, forward) => {
+      if (call.path === '/api/decisions' && call.method === 'POST' && loseDecisionReceipt) {
+        loseDecisionReceipt = false;
+        const response = await forward();
+        assert.equal(response.status, 201);
+        await response.json();
+        throw new Error('决定事项回执丢失');
+      }
+      return forward();
+    });
+    const options = h.field('可选答案', 'A\nB');
+    h.submit(options.form);
+    await h.text('决定事项回执丢失');
+    assert.equal(options.value, 'A\nB');
+    h.submit(options.form);
+    await h.find('h2', 'Choose a review outcome');
+    h.intercept(null);
+    const creates = h.requests.slice(beforeCreate).filter(call => call.path === '/api/decisions' && call.method === 'POST');
+    assert.equal(creates.length, 2);
+    assert.ok(creates[0].body.clientRequestId);
+    assert.equal(creates[0].body.clientRequestId, creates[1].body.clientRequestId);
+    const [decisionStatus, decisionList] = await h.asAnotherOwnerClient('GET', '/api/decisions');
+    assert.equal(decisionStatus, 200);
+    assert.equal(decisionList.decisions.filter(item => item.question === 'Choose a review outcome').length, 1);
     await h.click('B');
     await h.text('已选：B');
     await h.click('项目任务');

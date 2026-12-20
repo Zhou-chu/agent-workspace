@@ -49,8 +49,12 @@ export function renderDecisionCreate({el,field,notice,rooms,preferredRoom,active
     info.textContent='';
     const input={roomId:room.value,question:question.value.trim(),
       options:[...new Set(options.value.split('\n').map(s=>s.trim()).filter(Boolean))]};
-    if(!input.question||input.options.length<2) {
-      info.textContent='请输入问题和至少两个不同选项。';
+    if(!input.question) {
+      info.textContent='请输入问题。';
+      return;
+    }
+    if(input.options.length<2) {
+      info.textContent='请输入至少两个不同选项。';
       return;
     }
     const intent=JSON.stringify(input);
