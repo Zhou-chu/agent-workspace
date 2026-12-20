@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createAttachmentStatusView } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, timelineMessage, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createAttachmentSender, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, requireAttachmentReceipt, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, loadConversationHistory, applyHistoryBatch, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -14,7 +14,7 @@ import { createChatContactsPanel } from './chat-contacts-view.mjs';
 import { createChatGroupForm } from './chat-group-form.mjs';
 import { createChatMentionView } from './chat-mention-view.mjs';
 import { createChatRoomListView } from './chat-room-list-view.mjs';
-import { renderChatMessage } from './chat-message-view.mjs';
+import { createChatMessageRenderer } from './chat-message-view.mjs';
 import { createChatReplyView } from './chat-reply-view.mjs';
 import { createGroupInvites, createManagedMemberPanel } from './managed-groups.mjs';
 import { createApiClient, createImConnection } from './api-client.mjs';
@@ -278,26 +278,18 @@ async function chatPage(target, epoch) {
       el,button,draft,thread,findMessage:id=>state.items.find(item=>item.id===id),
       focusInput:()=>input.focus(),exitThread,
     });
-    function messageNode(message, presentation) {
-      const entry=timelineMessage(message,{path,userId:state.session.user.id,modern,thread});
-      return renderChatMessage({
-        el,button,iconButton,messageId:message.id,presentation,entry,actorName:selectedActorName,
-        onReply:selectReply,
-        onThread:()=>{state.thread=message;openRoom();chat.querySelector('h1')?.focus();},
-        pending:entry.retractPath&&retractions.pending(message.id),
-        onRetract:control=>retractions.retract({
-          roomId:room.id,messageId:message.id,control,
-          send:()=>post(entry.retractPath,{}),
-          refresh:()=>refresh(true,true),
-          onError:error=>{
-            if(marker!==state.epoch) return;
-            if(error.status===401) mountLogin('登录已失效，请重新登录。');
-            else info.textContent='未能撤回消息：'+error.message;
-          },
-          findControl:()=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===message.id),
-        }),
-      });
-    }
+    const messageNode=createChatMessageRenderer({
+      el,button,iconButton,path,roomId:room.id,userId:state.session.user.id,modern,thread,
+      actorName:selectedActorName,onReply:selectReply,
+      onThread:message=>{state.thread=message;openRoom();chat.querySelector('h1')?.focus();},
+      retractions,post,refresh:()=>refresh(true,true),
+      onError:error=>{
+        if(marker!==state.epoch) return;
+        if(error.status===401) mountLogin('登录已失效，请重新登录。');
+        else info.textContent='未能撤回消息：'+error.message;
+      },
+      findControl:id=>[...root.querySelectorAll('[data-retract]')].find(control=>control.dataset.retract===id),
+    });
     const feedView=createChatFeedView({
       document,feed,el,button,icon,thread,direct,managed,readScroll:()=>view.scroll(),
       loadMore:()=>refresh(true),renderMessage:messageNode,

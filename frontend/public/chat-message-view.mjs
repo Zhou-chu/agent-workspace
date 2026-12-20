@@ -1,3 +1,5 @@
+import { timelineMessage } from './chat-model.mjs';
+
 export function renderChatMessage({el,button,iconButton,messageId,presentation,entry,actorName,onReply,onThread,onRetract,pending}){
   const {time,datetime,author,agent,avatar}=presentation;
   const top=el('header',{},el('strong',{},author),
@@ -25,4 +27,23 @@ export function renderChatMessage({el,button,iconButton,messageId,presentation,e
   }));
   content.append(actions);
   return el('li',row,el('div',{class:'avatar','aria-hidden':'true'},avatar),content);
+}
+
+export function createChatMessageRenderer({
+  el,button,iconButton,path,roomId,userId,modern,thread,actorName,onReply,onThread,
+  retractions,post,refresh,onError,findControl,
+}){
+  return (message,presentation)=>{
+    const messageId=message.id;
+    const entry=timelineMessage(message,{path,userId,modern,thread});
+    return renderChatMessage({
+      el,button,iconButton,messageId,presentation,entry,actorName,onReply,
+      onThread:()=>onThread(message),
+      pending:entry.retractPath&&retractions.pending(messageId),
+      onRetract:control=>retractions.retract({
+        roomId,messageId,control,send:()=>post(entry.retractPath,{}),refresh,onError,
+        findControl:()=>findControl(messageId),
+      }),
+    });
+  };
 }

@@ -64,3 +64,42 @@ test('file and voice controls expose usable media attributes and pending retract
   assert.equal(audio.preload,'metadata');
   assert.equal(voice.row.querySelectorAll('button').length,1);
 });
+
+test('message row sends a withdrawal to its room and refreshes only after its matching receipt',async()=>{
+  const {createChatMessageRenderer}=await import('../frontend/public/chat-message-view.mjs');
+  const {createRetractionQueue}=await import('../frontend/public/chat-model.mjs');
+  const {document}=new JSDOM().window;
+  const el=(tag,attrs,...children)=>{
+    const node=document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    node.append(...children.filter(child=>child!=null));
+    return node;
+  };
+  const button=(label,action,attrs)=>{
+    const node=el('button',attrs,label);
+    node.addEventListener('click',action);
+    return node;
+  };
+  const events=[], receipt=Promise.withResolvers(), errors=[];
+  let row;
+  const render=createChatMessageRenderer({
+    el,button,iconButton:(label,_glyph,action,attrs)=>button(label,action,attrs),
+    path:'/api/im/rooms/r1/messages',roomId:'r1',userId:'alice',modern:true,thread:false,
+    actorName:id=>id,onReply:()=>{},onThread:()=>{},
+    retractions:createRetractionQueue(),post:(path,data)=>{events.push([path,data]);return receipt.promise;},
+    refresh:()=>events.push('refresh'),onError:error=>errors.push(error),
+    findControl:()=>row.querySelector('[data-retract]'),
+  });
+  const presentation={author:'Alice',avatar:'A'};
+  row=render({id:'m 1',authorId:'alice',body:'A note'},presentation);
+  const control=row.querySelector('[data-retract]');
+  control.click();control.click();
+  assert.equal(control.disabled,true);
+  assert.deepEqual(events,[['/api/im/rooms/r1/messages/m%201/retract',{}]]);
+  receipt.resolve({message:{id:'m 1',roomId:'r1',retractedAt:'2026-12-20T12:00:00Z'}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(events.at(-1),'refresh');
+  assert.deepEqual(errors,[]);
+  assert.equal(control.disabled,false);
+  assert.equal(render({id:'m2',authorId:'bob',body:'Reply'},presentation).querySelector('[data-retract]'),null);
+});
