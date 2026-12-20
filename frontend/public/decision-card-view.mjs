@@ -4,11 +4,11 @@ export function renderDecisionCard(decision,{el,button,notice,roomName,active,su
   const feedback=notice('alert'),actions=el('div',{class:'row'});
   const badge=el('span',{class:'badge','aria-live':'polite'},stateLabel(decision.status));
   const selected=el('p',decision.response==null?{hidden:''}:{},decision.response==null?'':'已选：'+decision.response);
-  let pending=false;
+  let pending=false,refreshRequired=false;
   const disable=value=>{for(const item of actions.children) item.disabled=value;};
   if(['open','pending'].includes(decision.status)) {
     for(const choice of decision.options??[]) actions.append(button(String(choice),async()=>{
-      if(pending||!active()) return;
+      if(pending||refreshRequired||!active()) return;
       pending=true;disable(true);feedback.textContent='';
       try {
         const receipt=(await submit(decision.id,choice))?.decision;
@@ -21,9 +21,10 @@ export function renderDecisionCard(decision,{el,button,notice,roomName,active,su
         selected.hidden=false;
         actions.replaceChildren();
       } catch(error) {
-        if(active()) feedback.textContent=error.message;
+        if(error.status===409) refreshRequired=true;
+        if(active()) feedback.textContent=refreshRequired?'其他人已处理此事项，请刷新查看结果。':error.message;
       } finally {
-        pending=false;disable(false);
+        pending=false;disable(refreshRequired);
       }
     }));
   }

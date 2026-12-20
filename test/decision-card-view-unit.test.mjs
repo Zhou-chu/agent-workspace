@@ -142,3 +142,18 @@ test('a retired decision form ignores a confirmed receipt without changing the d
   assert.equal(refreshes,0);
   assert.equal(f.form.querySelector('input').value,'  选择方案  ');
 });
+
+test('a decision resolved by another participant cannot be submitted from its stale card',async()=>{
+  let calls=0;
+  const f=fixture({submit:async()=>{
+    calls++;
+    throw Object.assign(Error('Decision is already resolved'),{status:409});
+  }});
+  const [first,second]=f.buttons();
+  first.click();await tick();
+  assert.match(f.alert(),/其他人已处理此事项，请刷新查看结果/);
+  assert.ok(first.disabled&&second.disabled);
+  second.dispatchEvent(new second.ownerDocument.defaultView.Event('click'));
+  assert.equal(calls,1);
+  assert.doesNotMatch(f.card.textContent,/已选/);
+});

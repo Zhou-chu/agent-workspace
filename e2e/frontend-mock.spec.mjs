@@ -409,3 +409,25 @@ test('creating a decision retries a lost acknowledgement without creating a seco
     expect(records.size).toBe(1);
   });
 });
+
+test('a decision settled by someone else shows their result after refresh',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    const decision={id:'settled-elsewhere',roomId:'general',question:'选择发布方案',status:'pending',options:['先上线','先复核']};
+    let requests=0;
+    await page.route('**/api/decisions',route=>route.fulfill({json:{decisions:[decision]}}));
+    await page.route('**/api/decisions/settled-elsewhere/resolve',route=>{
+      requests++;
+      Object.assign(decision,{status:'resolved',response:'先复核'});
+      return route.fulfill({status:409,json:{error:'Decision is already resolved'}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'待处理',exact:true}).click();
+    await page.getByRole('button',{name:'先上线',exact:true}).click();
+    await expect(page.getByRole('alert')).toHaveText('其他人已处理此事项，请刷新查看结果。');
+    await expect(page.getByRole('button',{name:'先复核',exact:true})).toBeDisabled();
+    await page.getByRole('button',{name:'刷新',exact:true}).click();
+    await expect(page.getByText('已选：先复核',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'先上线',exact:true})).toHaveCount(0);
+    expect(requests).toBe(1);
+  });
+});
