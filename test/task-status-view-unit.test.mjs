@@ -39,19 +39,24 @@ test('task status only applies a matching newer receipt and next action uses its
   assert.deepEqual(calls,[['task-1',{status:'in_progress',expectedVersion:1}],['task-1',{status:'review_requested',expectedVersion:2}]]);
 });
 
-test('conflicting and unconfirmed transitions leave the current actions intact',async()=>{
-  let calls=0;
-  const f=fixture({update:async()=>{
-    if(++calls===1) throw Object.assign(Error('conflict'),{status:409});
-    return {task:{...task,status:'in_progress',id:'wrong',version:2}};
-  }});
-  const badge=f.badge.textContent;
-  f.actions.firstChild.click();await tick();
-  assert.match(f.feedback.textContent,/请刷新任务后重试/);
-  f.actions.firstChild.click();await tick();
-  assert.match(f.feedback.textContent,/状态回执未确认/);
-  assert.equal(f.badge.textContent,badge);
-  assert.equal(f.actions.firstChild.disabled,false);
+test('stale or unconfirmed task status locks actions until a fresh snapshot is loaded',async()=>{
+  for(const [update, message] of [
+    [async()=>{throw Object.assign(Error('conflict'),{status:409});},/请刷新任务后重试/],
+    [async()=>({task:{...task,status:'in_progress',id:'wrong',version:2}}),/状态回执未确认/],
+  ]){
+    let calls=0;
+    const f=fixture({update:async()=>{calls++;return update();}});
+    const badge=f.badge.textContent;
+    const first=f.actions.firstChild;
+    first.click();await tick();
+    assert.match(f.feedback.textContent,message);
+    assert.equal(f.badge.textContent,badge);
+    assert.ok([...f.actions.children].every(button=>button.disabled));
+    first.dispatchEvent(new first.ownerDocument.defaultView.Event('click'));
+    assert.equal(calls,1);
+    const refreshed=fixture({task:{...task,status:'blocked',version:2}});
+    assert.equal(refreshed.actions.firstChild.disabled,false);
+  }
 });
 
 test('readers and unsupported snapshots cannot transition; retired view discards its receipt',async()=>{
