@@ -211,6 +211,7 @@ export function requireReadReceipt(receipt, roomId, requestedCursor) {
     !/^[0-9]{1,16}$/.test(cursor)||BigInt(cursor)<BigInt(requestedCursor)) {
     throw new Error('服务未确认当前会话的已读位置');
   }
+  return BigInt(cursor).toString();
 }
 
 // Serialize acknowledgements for one conversation. On failure, only a strictly
@@ -230,17 +231,18 @@ export function createReadAcknowledger({visibleCursor, send, onAccepted, onError
     if (!advances(cursor, acknowledged)) return;
     inFlight = cursor;
     sawNewer = false;
-    let expired = false;
+    let expired = false, confirmed = null;
     try {
-      await send(cursor);
-      acknowledged = cursor;
-      onAccepted(cursor);
+      // The account's cursor may already have advanced on another device.
+      confirmed = await send(cursor);
+      acknowledged = confirmed;
+      onAccepted(confirmed);
     } catch (error) {
       expired = error?.status === 401;
       onError(error);
     } finally {
       inFlight = null;
-      if (!expired && (acknowledged === cursor || sawNewer) && advances(visibleCursor(), cursor)) {
+      if (!expired && (confirmed !== null || sawNewer) && advances(visibleCursor(), confirmed ?? cursor)) {
         void acknowledge();
       }
     }

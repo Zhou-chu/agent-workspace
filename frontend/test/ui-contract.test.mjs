@@ -198,14 +198,42 @@ test('read receipts serialize requests and catch up to the latest visible messag
   await observe();
   visible = '6';
   assert.deepEqual(calls, ['4']);
-  pending.shift()();
+  pending.shift()('4');
   await first;
   assert.deepEqual(calls, ['4', '6']);
-  pending.shift()();
+  pending.shift()('6');
   await new Promise(resolve => setImmediate(resolve));
   await observe();
   assert.deepEqual(calls, ['4', '6']);
   assert.deepEqual(accepted, ['4', '6']);
+});
+
+test('a newer server read receipt avoids replaying a cursor already read on another device', async () => {
+  let visible = '4';
+  const firstReceipt = Promise.withResolvers();
+  const sent = [], accepted = [];
+  const observe = createReadAcknowledger({
+    visibleCursor: () => visible,
+    async send(cursor) {
+      sent.push(cursor);
+      const receipt = cursor === '4' ? await firstReceipt.promise : {roomId:'dm',cursor};
+      return requireReadReceipt(receipt,'dm',cursor);
+    },
+    onAccepted: cursor => accepted.push(cursor),
+    onError: assert.fail,
+  });
+  const first = observe();
+  visible = '6';
+  await observe();
+  firstReceipt.resolve({roomId:'dm',cursor:'7'});
+  await first;
+  await observe();
+  assert.deepEqual(sent,['4']);
+  assert.deepEqual(accepted,['7']);
+  visible = '8';
+  await observe();
+  assert.deepEqual(sent,['4','8']);
+  assert.deepEqual(accepted,['7','8']);
 });
 
 test('a failed read receipt waits for a new observation and cannot retry a hidden conversation', async () => {
@@ -214,7 +242,7 @@ test('a failed read receipt waits for a new observation and cannot retry a hidde
   const calls = [], errors = [];
   const observe = createReadAcknowledger({
     visibleCursor: () => visible,
-    send: async cursor => { calls.push(cursor); if (fail) throw new Error('Network unavailable'); },
+    send: async cursor => { calls.push(cursor); if (fail) throw new Error('Network unavailable'); return cursor; },
     onAccepted: () => {},
     onError: error => errors.push(error.message),
   });
@@ -334,14 +362,14 @@ test('read receipts never send an older cursor after a timeline refresh', async 
     visibleCursor: () => visible,
     send: cursor => {
       sent.push(cursor);
-      return cursor === '10' ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve();
+      return cursor === '10' ? new Promise(resolve => { resolveFirst = resolve; }) : Promise.resolve(cursor);
     },
     onAccepted: () => {},
     onError: assert.fail,
   });
   const first = observe();
   visible = '9';
-  resolveFirst();
+  resolveFirst('10');
   await first;
   await observe();
   assert.deepEqual(sent, ['10']);
@@ -587,7 +615,7 @@ test('a newer visible read cursor is not lost when an in-flight receipt fails', 
     visibleCursor:()=>visible,
     send:cursor=>{
       sent.push(cursor);
-      return cursor==='4' ? new Promise((_,reject)=>{rejectFirst=reject;}) : Promise.resolve();
+      return cursor==='4' ? new Promise((_,reject)=>{rejectFirst=reject;}) : Promise.resolve(cursor);
     },
     onAccepted:cursor=>accepted.push(cursor),
     onError:error=>errors.push(error.message),
@@ -786,8 +814,9 @@ test('friendship confirmations use the returned identity and relationship',()=>{
 
 test('read receipts identify the active room and never acknowledge an older cursor',()=>{
   const cursor='9007199254740993';
-  assert.doesNotThrow(()=>requireReadReceipt({roomId:'dm',cursor},'dm',cursor));
-  assert.doesNotThrow(()=>requireReadReceipt({roomId:'dm',cursor:'9007199254740994'},'dm',cursor));
+  assert.equal(requireReadReceipt({roomId:'dm',cursor},'dm',cursor),cursor);
+  assert.equal(requireReadReceipt({roomId:'dm',cursor:'9007199254740994'},'dm',cursor),'9007199254740994');
+  assert.equal(requireReadReceipt({roomId:'dm',cursor:'0007'},'dm','6'),'7');
   for(const receipt of [null,{roomId:'else',cursor},{roomId:'dm',cursor:'9007199254740992'},
     {roomId:'dm',cursor:'2e19'},{roomId:'dm',cursor:17}]) {
     assert.throws(()=>requireReadReceipt(receipt,'dm',cursor),/当前会话的已读位置/);
