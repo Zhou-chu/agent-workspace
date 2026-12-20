@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createTextComposerSubmit, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime, isSendShortcut } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, visibleReadCursor, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -259,15 +259,14 @@ async function chatPage(target, epoch) {
         view.saveScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight < 16 ? null : feed.scrollTop);
       }
     } });
-    const input = el('textarea', { 'aria-label': '消息正文', placeholder: '写一条消息…', maxlength: '10000', required: '', rows: '2',
-      oninput: () => { draft.body = input.value; },
-      onkeydown: event => {
-        if (isSendShortcut(event, submit.disabled)) {
-          event.preventDefault(); input.form.requestSubmit();
-        }
-      } });
-    input.value = draft.body;
-    const submit = el('button', { type: 'submit', class: 'primary send-button', title: '发送（Ctrl / ⌘ + Enter）' }, el('span', {}, '发送'), icon('send'));
+    const {input,submit,onSubmit:submitText}=createChatTextControls({
+      el,icon,draft,info,isActive:()=>marker===state.epoch,login:mountLogin,
+      send:()=>sendTextDraft({
+        draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
+        nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
+        finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
+      }),
+    });
     const mentionView=createChatMentionView({
       document,el,button,iconButton,draft,knownActors:[state.session.user,...(state.session.agents??[])],
       refreshMembers:()=>refreshMembers(),
@@ -345,14 +344,6 @@ async function chatPage(target, epoch) {
     }),{class:'subtle'});
     const mediaControls=state.session.imRealtime ? el('div',{class:'media-controls'},
       imagePicker,filePicker,record,mediaStatus,uploadStatuses) : null;
-    const submitText=createTextComposerSubmit({
-      submit,input,draft,info,isActive:()=>marker===state.epoch,login:mountLogin,
-      send:()=>sendTextDraft({
-        draft,roomId:room.id,authorId:state.session.user.id,defaultReplyTo:thread?.id??null,
-        nextRequestId:requestId,post:payload=>post(path,payload),isCurrent:()=>view.isCurrent(),
-        finish:(owner,cleared)=>state.finishVisibleSend?.(owner,cleared),
-      }),
-    });
     const form = el('form', { class: 'composer', onkeydown: event => {
       if (!choices.hidden && event.key === 'Escape' && !event.isComposing) {
         event.preventDefault();

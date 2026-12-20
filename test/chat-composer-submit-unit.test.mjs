@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {JSDOM} from 'jsdom';
 import * as model from '../frontend/public/chat-model.mjs';
 
 function fixture(send=async()=>{}){
@@ -62,4 +63,42 @@ test('expired session asks for login only while the originating composer is acti
   await pending;
   assert.deepEqual(stale.logins,[]);
   assert.equal(stale.info.textContent,'');
+});
+
+test('text controls preserve typed input and do not send during IME composition',async()=>{
+  const {window}=new JSDOM(),{document}=window;
+  const el=(tag,attrs,...children)=>{
+    const node=document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)){
+      if(key.startsWith('on')) node.addEventListener(key.slice(2),value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children);
+    return node;
+  };
+  const draft={body:'存下的草稿'},info=el('div',{}),sent=[];
+  const {input,submit,onSubmit}=model.createChatTextControls({
+    el,icon:()=>el('span',{}),draft,info,isActive:()=>true,login:()=>assert.fail(),
+    send:()=>sent.push(draft.body),
+  });
+  document.body.append(el('form',{onsubmit:onSubmit},input,submit));
+  assert.equal(input.value,'存下的草稿');
+  input.value='新的草稿';
+  input.dispatchEvent(new window.Event('input'));
+  assert.equal(draft.body,'新的草稿');
+  const key=(overrides={})=>new window.KeyboardEvent('keydown',{
+    key:'Enter',ctrlKey:true,cancelable:true,...overrides,
+  });
+  input.dispatchEvent(key({isComposing:true}));
+  assert.deepEqual(sent,[]);
+  submit.disabled=true;
+  input.dispatchEvent(key());
+  assert.deepEqual(sent,[]);
+  submit.disabled=false;
+  const event=key();
+  input.dispatchEvent(event);
+  assert.equal(event.defaultPrevented,true);
+  assert.deepEqual(sent,['新的草稿']);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(submit.disabled,false);
 });

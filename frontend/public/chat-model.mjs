@@ -104,6 +104,22 @@ export function createTextComposerSubmit({submit,input,draft,info,isActive,send,
   };
 }
 
+export function createChatTextControls({el,icon,draft,info,isActive,send,login}){
+  const submit=el('button',{type:'submit',class:'primary send-button',title:'发送（Ctrl / ⌘ + Enter）'},
+    el('span',{},'发送'),icon('send'));
+  const input=el('textarea',{'aria-label':'消息正文',placeholder:'写一条消息…',maxlength:'10000',required:'',rows:'2',
+    oninput:()=>{draft.body=input.value;},
+    onkeydown:event=>{
+      if(isSendShortcut(event,submit.disabled)){
+        event.preventDefault();
+        input.form.requestSubmit();
+      }
+    },
+  });
+  input.value=draft.body;
+  return {input,submit,onSubmit:createTextComposerSubmit({submit,input,draft,info,isActive,send,login})};
+}
+
 export async function sendTextDraft({draft,roomId,authorId,defaultReplyTo,nextRequestId,post,isCurrent,finish}) {
   const {payload,receipt}=beginDraftSend(draft,nextRequestId);
   const response=await post(payload);
