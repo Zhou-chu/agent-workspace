@@ -49,6 +49,21 @@ export function normalizeMessagePage(input,previous=null) {
   return {cursor,after,limit};
 }
 
+export function normalizeTaskCreate(input) {
+  const roomId = str(input.roomId,'roomId',80), title = str(input.title,'title',160), description = str(input.description??'','description',5000,0);
+  const assignee = optional(input.assigneeId,'assigneeId');
+  const requested = input.dependencyIds??[];
+  if (!Array.isArray(requested)||requested.length>16) reject(400,'Invalid dependency list');
+  const dependencies = [...new Set(requested.map(x=>str(x,'dependencyId',80)))];
+  return {roomId,title,description,assignee,dependencies};
+}
+
+export function normalizeTaskUpdate(input) {
+  const expectedVersion=input.expectedVersion, status=str(input.status,'status',30);
+  if (!Number.isSafeInteger(expectedVersion)||expectedVersion<1) reject(400,'Expected task version required');
+  return {status,expectedVersion};
+}
+
 const TASK_NEXT = new Map([
   ['open',['in_progress','blocked','cancelled']],
   ['in_progress',['blocked','review_requested','cancelled']],
@@ -424,11 +439,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     createTask(a,input) {
       requireOwner(a);
-      const roomId = str(input.roomId,'roomId',80), title = str(input.title,'title',160), description = str(input.description??'','description',5000,0);
-      const assignee = optional(input.assigneeId,'assigneeId');
-      const requested = input.dependencyIds??[];
-      if (!Array.isArray(requested)||requested.length>16) reject(400,'Invalid dependency list');
-      const dependencies = [...new Set(requested.map(x=>str(x,'dependencyId',80)))];
+      const {roomId,title,description,assignee,dependencies}=normalizeTaskCreate(input);
       return tx(() => {
         requireMembership(a,roomId);
         if (assignee && (!getActor(assignee)?.enabled || !get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',roomId,assignee))) reject(400,'Assignee is not an enabled room member');
@@ -443,8 +454,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     updateTask(a,taskId,input) {
       const me=requireActor(a);
-      const expectedVersion=input.expectedVersion, status=str(input.status,'status',30);
-      if (!Number.isSafeInteger(expectedVersion)||expectedVersion<1) reject(400,'Expected task version required');
+      const {status,expectedVersion}=normalizeTaskUpdate(input);
       return tx(() => {
         const row=get('SELECT * FROM tasks WHERE id=?',taskId);
         if (!row) reject(404,'Task not found');

@@ -55,3 +55,32 @@ test('task projection keeps the version and dependency identifiers in storage or
     status:'review_requested',createdAt:'2026-12-18T10:00:00Z',version:4,dependencyIds:dependencies,
   });
 });
+
+test('task creation defaults optional fields, retains text and removes duplicate dependencies',()=>{
+  assert.deepEqual(workspace.normalizeTaskCreate({roomId:'r1',title:'  Draft  '}),{
+    roomId:'r1',title:'  Draft  ',description:'',assignee:null,dependencies:[],
+  });
+  assert.deepEqual(workspace.normalizeTaskCreate({
+    roomId:'r1',title:'Draft',description:'Read the notes',assigneeId:'a1',dependencyIds:['b','a','b'],
+  }),{roomId:'r1',title:'Draft',description:'Read the notes',assignee:'a1',dependencies:['b','a']});
+});
+
+test('task creation rejects invalid fields and oversized arrays before deduplication',()=>{
+  const good={roomId:'r1',title:'Draft'};
+  for (const [patch,message] of [
+    [{roomId:''},'Invalid roomId'],[{title:' '.repeat(2)},'Invalid title'],
+    [{description:4},'Invalid description'],[{assigneeId:''},'Invalid assigneeId'],
+    [{dependencyIds:'a'},'Invalid dependency list'],
+    [{dependencyIds:Array(17).fill('a')},'Invalid dependency list'],
+    [{dependencyIds:['']},'Invalid dependencyId'],
+  ]) assert.throws(()=>workspace.normalizeTaskCreate({...good,...patch}),{status:400,message});
+});
+
+test('task update requires an exact positive version and does not coerce it',()=>{
+  assert.deepEqual(workspace.normalizeTaskUpdate({status:'in_progress',expectedVersion:2}),{
+    status:'in_progress',expectedVersion:2,
+  });
+  for (const expectedVersion of [undefined,0,-1,1.5,'2',Number.MAX_SAFE_INTEGER+1])
+    assert.throws(()=>workspace.normalizeTaskUpdate({status:'in_progress',expectedVersion}),{status:400,message:'Expected task version required'});
+  assert.throws(()=>workspace.normalizeTaskUpdate({status:'',expectedVersion:2}),{status:400,message:'Invalid status'});
+});
