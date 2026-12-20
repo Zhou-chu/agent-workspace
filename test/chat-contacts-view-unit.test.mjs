@@ -133,3 +133,30 @@ test('failed contact refresh preserves rows and a focused retry clears the stale
   assert.equal(f.document.activeElement,f.query);
   assert.equal(f.query.value,'keep this');
 });
+
+test('a relationship invalidation discards an older in-flight list before the replacement arrives',async()=>{
+  const requests=[];
+  const f=await fixture({api:()=>new Promise(resolve=>requests.push(resolve))});
+  f.toggle.click();
+  requests[0](contactList([person]));
+  await tick();
+  const previous=f.panel.querySelector('[data-contact="bob"]');
+  previous.focus();
+
+  const outdated=f.refresh();
+  await f.refresh();
+  await f.refresh();
+  assert.equal(requests.length,2,'invalidations should coalesce while loading');
+  requests[1](contactList([{id:'old',name:'Outdated friend'}]));
+  await outdated;
+  assert.equal(requests.length,3);
+  assert.equal(f.panel.querySelector('[data-contact="bob"]'),previous);
+  assert.equal(f.document.activeElement,previous);
+  assert.doesNotMatch(f.panel.textContent,/Outdated friend/);
+
+  requests[2](contactList([{id:'fresh',name:'Newly confirmed friend'},person]));
+  await tick();
+  assert.match(f.panel.textContent,/Newly confirmed friend/);
+  assert.equal(f.document.activeElement.dataset.contact,'bob');
+  assert.doesNotMatch(f.panel.textContent,/Outdated friend/);
+});

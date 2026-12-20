@@ -61,7 +61,8 @@ export function createChatContactsPanel({document,el,button,iconButton,notice,li
     attempt.pending=true;
     try {
       const receipt=await api('/api/contacts');
-      if(!current()) return;
+      // A relationship change received during this read supersedes its snapshot.
+      if(!current()||attempt.queued) return;
       const next=readContactListReceipt(receipt);
       if(JSON.stringify(next)!==JSON.stringify(contacts)||!lists.childElementCount) {contacts=next;paintContacts();}
       const restoreFocus=document.activeElement===retryList;
