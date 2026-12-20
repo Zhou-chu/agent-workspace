@@ -435,7 +435,12 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     listTasks(a) {
       requireActor(a);
-      return all('SELECT t.* FROM tasks t JOIN members m ON m.room_id=t.room_id WHERE m.actor_id=? ORDER BY t.created_at DESC,t.rowid DESC LIMIT 100',a.id).map(task);
+      return all(`SELECT t.*,
+        (SELECT json_group_array(d.dependency_id ORDER BY d.dependency_id)
+         FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_ids
+        FROM tasks t JOIN members m ON m.room_id=t.room_id
+        WHERE m.actor_id=? ORDER BY t.created_at DESC,t.rowid DESC LIMIT 100`,a.id)
+        .map(row=>projectWorkspaceTask(row,JSON.parse(row.dependency_ids)));
     },
     createTask(a,input) {
       requireOwner(a);

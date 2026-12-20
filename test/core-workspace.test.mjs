@@ -149,3 +149,30 @@ test('reminder inbox loads messages in one snapshot and preserves recipient orde
   assert.deepEqual(inbox.map(({message,status})=>[message,status]),[[first,'pending'],[retracted,'cancelled']]);
   assert.equal(sql.length,2,'one actor check and one inbox snapshot');
 });
+
+test('task list reads a single room snapshot with ordered dependencies and current versions',t=>{
+  const store=openWorkspace(':memory:');
+  t.after(()=>store.close());
+  const owner=store.owner;
+  const {agent}=store.createAgent(owner,{name:'Task viewer'});
+  const left=store.createTask(owner,{roomId:'general',title:'First dependency'});
+  const right=store.createTask(owner,{roomId:'general',title:'Second dependency'});
+  const ids=[left.id,right.id].sort();
+  const task=store.createTask(owner,{roomId:'general',title:'Draft',dependencyIds:ids.toReversed()});
+  const updated=store.updateTask(owner,task.id,{status:'blocked',expectedVersion:1});
+  const privateRoom=store.createRoom(owner,{name:'Another project'});
+  store.createTask(owner,{roomId:privateRoom.id,title:'Other project task'});
+
+  const original=DatabaseSync.prototype.prepare;
+  let reads=0;
+  const spy=t.mock.method(DatabaseSync.prototype,'prepare',function(query){
+    reads++;
+    return original.call(this,query);
+  });
+  const actual=store.listTasks(agent);
+  spy.mock.restore();
+  assert.deepEqual(actual,[updated,right,left]);
+  assert.deepEqual(actual[0].dependencyIds,ids);
+  assert.deepEqual(actual[1].dependencyIds,[]);
+  assert.equal(reads,2,'one actor check and one task snapshot');
+});
