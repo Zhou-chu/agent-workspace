@@ -1,5 +1,5 @@
 import { renderDecisionCard, renderDecisionCreate } from './decision-card-view.mjs';
-import { renderTaskStatus } from './task-status-view.mjs';
+import { createTaskList, renderTaskStatus } from './task-status-view.mjs';
 import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
 import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
@@ -474,7 +474,7 @@ async function tasksPage(target, epoch) {
   if (epoch !== state.epoch) return;
   const page = pageFrame(target, '项目与任务', button('刷新', () => changePage('tasks')));
   const actorNames = new Map([state.session.user, ...(state.session.agents ?? [])].map(actor => [actor.id, actor.name]));
-  const renderTask=task=>{
+  const renderTask=(task,dependencyTitles)=>{
     const {badge,actions,feedback}=renderTaskStatus(task,{
       el,notice,button,allowChanges:state.session.user.kind==='human',active:()=>state.epoch===epoch,
       update:(id,data)=>api('/api/tasks/'+encodeURIComponent(id),{method:'PATCH',data}),
@@ -483,26 +483,17 @@ async function tasksPage(target, epoch) {
       el('div', { class: 'row' }, el('h2', {}, task.title), badge),
       task.description ? el('p', { class: 'body' }, task.description) : null,
       el('p', { class: 'muted' }, [rooms.find(room => room.id === task.roomId)?.name ?? '', actorNames.get(task.assigneeId) ?? '未指派', humanTime(task.createdAt)].filter(Boolean).join(' · ')),
-      task.dependencyIds?.length ? el('p', { class: 'muted' }, '依赖：' + task.dependencyIds.map(id => tasks.find(item => item.id === id)?.title ?? id).join('、')) : null,
+      dependencyTitles.length ? el('p', { class: 'muted' }, '依赖：' + dependencyTitles.join('、')) : null,
       actions, feedback, renderTaskArtifacts(task,{el,button,field,notice,listRows,api,post,requestId,me:state.session.user,live:()=>state.epoch===epoch}));
   };
-  let list=listRows(tasks,renderTask,'暂无任务。');
+  const active=()=>state.epoch===epoch;
+  const list=createTaskList(tasks,{el,active,render:renderTask});
   const form=renderTaskCreate({
     el,field,notice,rooms,preferredRoom:state.roomId,session:state.session,
-    active:()=>state.epoch===epoch,send:payload=>post('/api/tasks',payload),
-    onCreated:task=>{
-      if(tasks.some(item=>item.id===task.id)) return;
-      tasks.unshift(task);
-      if(list.tagName==='UL') list.prepend(el('li',{},renderTask(task)));
-      else {
-        const previous=list;
-        list=listRows(tasks,renderTask,'暂无任务。');
-        previous.replaceWith(list);
-      }
-    },
+    active,send:payload=>post('/api/tasks',payload),onCreated:task=>list.prepend(task),
   });
   if(form) page.append(form);
-  page.append(list);
+  page.append(list.node);
 }
 async function agentsPage(target, epoch) {
   const owner = state.session.user.kind === 'human';

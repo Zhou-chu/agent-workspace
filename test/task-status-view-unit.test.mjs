@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
-import {renderTaskStatus} from '../frontend/public/task-status-view.mjs';
+import {renderTaskStatus,createTaskList} from '../frontend/public/task-status-view.mjs';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const task={id:'task-1',status:'open',version:1};
@@ -63,4 +63,33 @@ test('readers and unsupported snapshots cannot transition; retired view discards
   f.actions.firstChild.click();active=false;
   receipt.resolve({task:{...task,status:'in_progress',version:2}});await tick();
   assert.equal(f.labels()[0],'标记处理中');
+});
+
+test('task list replaces its empty state only once and preserves existing rows on prepend',()=>{
+  const {window:{document}}=new JSDOM('<main></main>');
+  const host=document.querySelector('main');
+  const el=(tag,attrs={},...children)=>{
+    const node=document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    node.append(...children);
+    return node;
+  };
+  let active=true;
+  const first={id:'a',title:'第一个任务'},second={id:'b',title:'后续任务',dependencyIds:['a','missing']};
+  const initial=[];
+  const list=createTaskList(initial,{el,active:()=>active,render:(task,dependencies)=>
+    el('div',{},task.title,...dependencies)});
+  host.append(list.node);
+  assert.equal(host.textContent,'暂无任务。');
+  assert.equal(list.prepend(first),true);
+  assert.equal(list.prepend(first),false);
+  const original=host.querySelector('li');
+  assert.equal(list.prepend(second),true);
+  assert.equal(host.querySelectorAll('li').length,2);
+  assert.equal(host.querySelector('li').textContent,'后续任务第一个任务missing');
+  assert.equal(host.querySelector('li:last-child'),original);
+  active=false;
+  assert.equal(list.prepend({id:'c',title:'迟到的回执'}),false);
+  assert.equal(host.querySelectorAll('li').length,2);
+  assert.deepEqual(initial,[]);
 });

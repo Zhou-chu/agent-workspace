@@ -42,3 +42,28 @@ export function renderTaskStatus(task,{el,notice,button,allowChanges,active,upda
   paint();
   return {badge,actions,feedback};
 }
+
+export function createTaskList(tasks,{el,active,render}) {
+  const titles=new Map(tasks.map(task=>[task.id,task.title]));
+  const row=task=>el('li',{},render(task,(task.dependencyIds??[]).map(id=>titles.get(id)??id)));
+  const populated=()=>el('ul',{class:'list'});
+  let node=tasks.length?populated():el('p',{class:'empty'},'暂无任务。');
+  if(tasks.length) node.append(...tasks.map(row));
+  return {
+    get node(){return node;},
+    prepend(task){
+      if(!active()||titles.has(task.id)) return false;
+      const newRow=row(task);
+      if(node.tagName!=='UL'){
+        const firstList=populated();
+        firstList.append(newRow);
+        node.replaceWith(firstList);
+        node=firstList;
+      }else{
+        node.prepend(newRow);
+      }
+      titles.set(task.id,task.title);
+      return true;
+    },
+  };
+}
