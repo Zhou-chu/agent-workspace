@@ -33,3 +33,50 @@ export function renderDecisionCard(decision,{el,button,notice,roomName,active,su
     el('p',{class:'muted'},roomName+(decision.taskRef?' · 关联任务 '+decision.taskRef:'')),
     actions,feedback);
 }
+
+export function renderDecisionCreate({el,field,notice,rooms,preferredRoom,active,requestId,submit,onCreated}) {
+  if(!rooms.length) return null;
+  const room=el('select',{required:''},...rooms.map(item=>el('option',{value:item.id},item.name)));
+  if(rooms.some(item=>item.id===preferredRoom)) room.value=preferredRoom;
+  const question=el('input',{required:'',maxlength:'200'});
+  const options=el('textarea',{required:'',placeholder:'每行一个选项',maxlength:'700'});
+  const button=el('button',{type:'submit',class:'primary'},'创建事项'),info=notice('alert');
+  let pending=false,key=null,fingerprint=null;
+  const controls=[room,question,options,button];
+  const form=el('form',{class:'inline-form',onsubmit:async event=>{
+    event.preventDefault();
+    if(pending||!active()) return;
+    info.textContent='';
+    const input={roomId:room.value,question:question.value.trim(),
+      options:[...new Set(options.value.split('\n').map(s=>s.trim()).filter(Boolean))]};
+    if(!input.question||input.options.length<2) {
+      info.textContent='请输入问题和至少两个不同选项。';
+      return;
+    }
+    const intent=JSON.stringify(input);
+    if(fingerprint!==intent||key===null) {
+      key=requestId();
+      fingerprint=intent;
+    }
+    pending=true;
+    for(const control of controls) control.disabled=true;
+    try {
+      const receipt=(await submit({...input,clientRequestId:key}))?.decision;
+      if(!active()) return;
+      if(typeof receipt?.id!=='string'||!receipt.id||receipt.roomId!==input.roomId||
+        receipt.question!==input.question||JSON.stringify(receipt.options)!==JSON.stringify(input.options)) {
+        throw new Error('创建回执未确认，请核对列表或重试原事项。');
+      }
+      form.reset();
+      key=null;
+      fingerprint=null;
+      await onCreated(receipt);
+    } catch(error) {
+      if(active()) info.textContent=error.message;
+    } finally {
+      pending=false;
+      for(const control of controls) control.disabled=false;
+    }
+  }},field('来源群聊',room),field('问题',question),field('可选答案',options),button,info);
+  return form;
+}

@@ -377,3 +377,35 @@ test('resolving a decision preserves the open decision draft',async()=>{
     expect(answers).toEqual(['方案甲']);
   });
 });
+
+test('creating a decision retries a lost acknowledgement without creating a second item',async()=>{
+  await isolatedFrontend({},async({page,origin})=>{
+    const calls=[],records=new Map();
+    await page.route('**/api/decisions',route=>{
+      if(route.request().method()==='GET')
+        return route.fulfill({json:{decisions:[...records.values()]}});
+      const body=route.request().postDataJSON();
+      calls.push(body);
+      if(!records.has(body.clientRequestId)) records.set(body.clientRequestId,{
+        id:'created-'+records.size,roomId:body.roomId,question:body.question,options:body.options,status:'pending',
+      });
+      if(calls.length===1) return route.abort('failed');
+      return route.fulfill({status:201,json:{decision:records.get(body.clientRequestId)}});
+    });
+    await page.goto(origin);
+    await page.getByRole('button',{name:'待处理',exact:true}).click();
+    await page.getByText('新建决定事项',{exact:true}).click();
+    await page.getByLabel('问题',{exact:true}).fill('选择版本');
+    await page.getByLabel('可选答案',{exact:true}).fill('第一版\n第二版');
+    const create=page.getByRole('button',{name:'创建事项',exact:true});
+    await create.click();
+    await expect(page.locator('form [role=alert]')).not.toBeEmpty();
+    await expect(page.getByLabel('问题',{exact:true})).toHaveValue('选择版本');
+    await create.click();
+    await expect(page.getByRole('heading',{name:'选择版本',exact:true})).toHaveCount(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].clientRequestId).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(records.size).toBe(1);
+  });
+});

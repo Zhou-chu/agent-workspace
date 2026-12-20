@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {JSDOM} from 'jsdom';
-import {renderDecisionCard} from '../frontend/public/decision-card-view.mjs';
+import {renderDecisionCard,renderDecisionCreate} from '../frontend/public/decision-card-view.mjs';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const record={id:'decision-1',question:'选择方案',status:'pending',options:['甲','乙'],taskRef:'task-1'};
@@ -60,4 +60,56 @@ test('already resolved decisions and retired cards do not expose a new resolutio
   f.buttons()[0].click();active=false;
   pending.resolve({decision:{...record,status:'resolved',response:'甲'}});await tick();
   assert.doesNotMatch(f.card.textContent,/已选/);
+});
+
+function creationFixture(overrides={}) {
+  const {window}=new JSDOM('<main></main>'),{document}=window;
+  const el=(tag,attrs={},...children)=>{
+    const node=document.createElement(tag);
+    for(const [key,value] of Object.entries(attrs)) {
+      if(key==='onsubmit') node.addEventListener('submit',value);
+      else node.setAttribute(key,value);
+    }
+    node.append(...children);
+    return node;
+  };
+  const form=renderDecisionCreate({
+    el,field:(label,input)=>el('label',{},label,input),notice:role=>el('p',{role}),
+    rooms:[{id:'r1',name:'项目群'}],preferredRoom:'removed-room',active:()=>true,
+    requestId:()=> 'request-1',submit:async()=>{},onCreated:()=>{},...overrides,
+  });
+  document.querySelector('main').append(form);
+  form.querySelector('input').value='  选择方案  ';
+  form.querySelector('textarea').value='甲\n乙\n甲';
+  return {form,send:()=>form.dispatchEvent(new window.Event('submit',{cancelable:true})),
+    alert:()=>form.querySelector('[role=alert]').textContent};
+}
+test('decision creation keeps the exact retry identity after a lost acknowledgement',async()=>{
+  const calls=[],created=[],pending=Promise.withResolvers();
+  const f=creationFixture({submit:data=>{
+    calls.push(data);
+    return calls.length===1?pending.promise:{decision:{...record,...data}};
+  },onCreated:decision=>created.push(decision.id)});
+  f.send();f.send();
+  assert.equal(calls.length,1);
+  pending.reject(Error('暂时无法确认'));await tick();
+  assert.equal(f.alert(),'暂时无法确认');
+  f.send();await tick();
+  assert.deepEqual(calls,[{roomId:'r1',question:'选择方案',options:['甲','乙'],clientRequestId:'request-1'},
+    {roomId:'r1',question:'选择方案',options:['甲','乙'],clientRequestId:'request-1'}]);
+  assert.deepEqual(created,['decision-1']);
+});
+test('a mismatched create receipt cannot refresh a decision list and edited input gets its own identity',async()=>{
+  let next=0;
+  const calls=[],created=[];
+  const f=creationFixture({requestId:()=> 'key-'+ ++next,submit:async data=>{
+    calls.push(data);
+    return {decision:{...record,...data,question:calls.length===1?'无关回执':data.question}};
+  },onCreated:x=>created.push(x.question)});
+  f.send();await tick();
+  assert.match(f.alert(),/回执未确认/);
+  f.form.querySelector('input').value='第二个决定';
+  f.send();await tick();
+  assert.deepEqual(calls.map(x=>x.clientRequestId),['key-1','key-2']);
+  assert.deepEqual(created,['第二个决定']);
 });

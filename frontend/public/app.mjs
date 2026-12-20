@@ -1,4 +1,4 @@
-import { renderDecisionCard } from './decision-card-view.mjs';
+import { renderDecisionCard, renderDecisionCreate } from './decision-card-view.mjs';
 import { renderTaskStatus } from './task-status-view.mjs';
 import { renderTaskCreate } from './task-create-view.mjs';
 import { renderWorkspaceSettings } from './workspace-settings.mjs';
@@ -468,12 +468,6 @@ async function chatPage(target, epoch) {
   }
   openRoom();
 }
-function roomSelect(rooms) {
-  const select = el('select', { required: '' });
-  for (const room of rooms) select.append(el('option', { value: room.id }, room.name));
-  if (state.roomId) select.value = state.roomId;
-  return select;
-}
 function expandable(title, form) { return el('details', {}, el('summary', {}, title), form); }
 async function tasksPage(target, epoch) {
   const [{ tasks }, { rooms }] = await Promise.all([api('/api/tasks'), api('/api/rooms')]);
@@ -716,24 +710,11 @@ async function decisionsPage(target, epoch) {
   const [{ decisions }, { rooms }] = await Promise.all([api('/api/decisions'), api('/api/rooms')]);
   if (epoch !== state.epoch) return;
   const page = pageFrame(target, '待处理', button('刷新', () => changePage('decisions')));
-  if (rooms.length) {
-    const room = roomSelect(rooms);
-    const question = el('input', { required: '', maxlength: '200' });
-    const options = el('textarea', { required: '', placeholder: '每行一个选项', maxlength: '700' });
-    const submit = el('button', { type: 'submit', class: 'primary' }, '创建事项');
-    const info = notice('alert');
-    const form = el('form', { class: 'inline-form', onsubmit: async event => {
-      event.preventDefault(); submit.disabled = true;
-      try {
-        const choices = [...new Set(options.value.split('\n').map(s => s.trim()).filter(Boolean))];
-        if (choices.length < 2) throw new Error('请输入至少两个不同选项。');
-        await post('/api/decisions', { roomId: room.value, question: question.value.trim(), options: choices });
-        if (state.epoch === epoch) await changePage('decisions');
-      } catch (error) { info.textContent = error.message; }
-      finally { submit.disabled = false; }
-    } }, field('来源群聊', room), field('问题', question), field('可选答案', options), submit, info);
-    page.append(expandable('新建决定事项', form));
-  }
+  const form=renderDecisionCreate({
+    el,field,notice,rooms,preferredRoom:state.roomId,active:()=>state.epoch===epoch,
+    requestId,submit:payload=>post('/api/decisions',payload),onCreated:()=>changePage('decisions'),
+  });
+  if(form) page.append(expandable('新建决定事项',form));
   page.append(listRows(decisions,decision=>renderDecisionCard(decision,{
     el,button,notice,roomName:rooms.find(room=>room.id===decision.roomId)?.name??'',
     active:()=>state.epoch===epoch,
