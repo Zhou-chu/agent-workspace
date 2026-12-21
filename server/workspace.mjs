@@ -151,6 +151,33 @@ export const projectWorkspaceTask = (r, dependencyIds) => ({id:r.id,roomId:r.roo
 export const projectWorkspaceDecision = r => ({id:r.id,roomId:r.room_id,authorId:r.author_id,ownerId:r.owner_id,taskRef:r.task_ref,
     messageRef:r.message_ref,question:r.question,options:JSON.parse(r.options),status:r.status,response:r.response,createdAt:r.created_at});
 
+// Shared legacy-room policy; the caller supplies the transactional adapter.
+export function createRoomMembershipPolicy({
+  requireOwner, transaction, requireMembership, isDirect, isManaged, getActor,
+  addMember, removeMember, retireAgent,
+}) {
+  return (actor,roomId,participantId,member,kind) => {
+    requireOwner(actor);
+    bool(member);
+    return transaction(() => {
+      requireMembership(actor,roomId);
+      if (isDirect(roomId)) reject(409,'Direct conversation participants are fixed');
+      if (isManaged(roomId)) reject(409,'Use managed group membership operations');
+      const target=getActor(participantId), agent=kind==='agent';
+      if (target?.kind!==kind || (agent ? target.ownerId!==actor.id : target.id===OWNER_ID))
+        reject(404,agent?'Agent not found':'Collaborator not found');
+      if (member) {
+        if (!target.enabled) reject(409,agent?'Disabled agents cannot join':'Disabled collaborators cannot join');
+        addMember(roomId,participantId);
+      } else {
+        removeMember(roomId,participantId);
+        if (agent) retireAgent(roomId,participantId);
+      }
+      return {roomId,[agent?'agentId':'humanId']:participantId,member};
+    });
+  };
+}
+
 export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -236,6 +263,17 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
   const contacts=openImContacts(db,{get,all,run,tx,reject,requireActor,requireMembership,now});
   const hosts=openHosts(db,{clock,requireOwner,tx});
   const bindings=openSessionBindings(db,{requireOwner,requireMembership,reject,tx});
+  const changeRoomMembership=createRoomMembershipPolicy({
+    requireOwner,transaction:tx,requireMembership,getActor,
+    isDirect:contacts.isDirect,isManaged:groups.managed,
+    addMember:(roomId,participantId)=>run('INSERT OR IGNORE INTO members VALUES (?,?)',roomId,participantId),
+    removeMember:(roomId,participantId)=>run('DELETE FROM members WHERE room_id=? AND actor_id=?',roomId,participantId),
+    retireAgent(roomId,agentId) {
+      bindings.retireMember(roomId,agentId);
+      run(`UPDATE reminders SET state='cancelled' WHERE target_id=? AND state='pending'
+        AND message_id IN (SELECT id FROM messages WHERE room_id=?)`,agentId,roomId);
+    },
+  });
   return {
     owner: getActor('owner'), hosts, contacts, groups, sessionBindings:bindings.owner, health: () => get('SELECT 1'), close: () => db.close(),
     artifacts:openArtifacts(db,{requireMembership,tx,reject}),
@@ -318,43 +356,10 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       return all('SELECT a.* FROM actors a JOIN members m ON m.actor_id=a.id WHERE m.room_id=? ORDER BY a.name,a.id',roomId).map(actor);
     },
     setRoomMember(a,roomId,agentId,member) {
-      requireOwner(a);
-      bool(member);
-      return tx(() => {
-        requireMembership(a,roomId);
-        if(contacts.isDirect(roomId)) reject(409,'Direct conversation participants are fixed');
-        if(groups.managed(roomId)) reject(409,'Use managed group membership operations');
-        const target=getActor(agentId);
-        if (target?.kind!=='agent'||target.ownerId!==a.id) reject(404,'Agent not found');
-        if (member) {
-          if (!target.enabled) reject(409,'Disabled agents cannot join');
-          run('INSERT OR IGNORE INTO members VALUES (?,?)',roomId,agentId);
-        } else {
-          run('DELETE FROM members WHERE room_id=? AND actor_id=?',roomId,agentId);
-          bindings.retireMember(roomId,agentId);
-          run(`UPDATE reminders SET state='cancelled' WHERE target_id=? AND state='pending'
-            AND message_id IN (SELECT id FROM messages WHERE room_id=?)`,agentId,roomId);
-        }
-        return {roomId,agentId,member};
-      });
+      return changeRoomMembership(a,roomId,agentId,member,'agent');
     },
     setRoomHumanMember(a,roomId,humanId,member) {
-      requireOwner(a);
-      bool(member);
-      return tx(() => {
-        requireMembership(a,roomId);
-        if(contacts.isDirect(roomId)) reject(409,'Direct conversation participants are fixed');
-        if(groups.managed(roomId)) reject(409,'Use managed group membership operations');
-        const target=getActor(humanId);
-        if (target?.kind!=='human' || target.id===OWNER_ID) reject(404,'Collaborator not found');
-        if (member) {
-          if (!target.enabled) reject(409,'Disabled collaborators cannot join');
-          run('INSERT OR IGNORE INTO members VALUES (?,?)',roomId,humanId);
-        } else {
-          run('DELETE FROM members WHERE room_id=? AND actor_id=?',roomId,humanId);
-        }
-        return {roomId,humanId,member};
-      });
+      return changeRoomMembership(a,roomId,humanId,member,'human');
     },
     canReadRoom,
     requireRoomMember:requireMembership,

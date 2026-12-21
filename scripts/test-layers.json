@@ -77,6 +77,7 @@
   "test/message-policy-unit.test.mjs": "unit",
   "test/session-binding-policy-unit.test.mjs": "unit",
   "test/sonar-gate.test.mjs": "unit",
+  "test/room-membership-policy-unit.test.mjs": "unit",
   "test/task-artifact-view-unit.test.mjs": "unit",
   "test/task-create-view-unit.test.mjs": "unit",
   "test/task-status-view-unit.test.mjs": "unit",
