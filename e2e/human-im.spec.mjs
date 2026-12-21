@@ -1180,14 +1180,30 @@ test('a visible chat receives new messages through HTTP when the WebSocket canno
     await (await firstHistory).finished();
     await expect.poll(()=>blocked).toBeGreaterThan(0);
     const composer=page.getByLabel('消息正文');
-    await composer.fill('断线期间保留的草稿');
+    const draft='断线期间保留的草稿';
+    await page.route(/\/api\/rooms\/general\/messages$/, route=>
+      route.request().method()==='POST'
+        ? route.fulfill({status:503,json:{error:'发送回执暂不可用'}}) : route.continue());
+    await composer.fill(draft);
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    const sendWarning=page.getByText(/未确认发送：发送回执暂不可用/);
+    await expect(sendWarning).toBeVisible();
+    let failHistory=true;
+    await page.route(/\/api\/rooms\/general\/messages\?/, route=>
+      failHistory ? route.fulfill({status:503,json:{error:'历史暂不可用'}}) : route.continue());
+    const historyWarning=page.getByText('消息未刷新：历史暂不可用',{exact:true});
+    await expect(historyWarning).toBeVisible({timeout:12000});
+    await expect(sendWarning).toBeVisible();
+    failHistory=false;
     const incoming='WebSocket 断线期间的新消息';
     const saved=await page.request.post(origin+'/api/rooms/general/messages',{
       data:{clientRequestId:'http-fallback-message',body:incoming,mentions:[]},
     });
     expect(saved.ok()).toBeTruthy();
     await expect(page.locator('.message .body').getByText(incoming,{exact:true})).toBeVisible({timeout:12000});
-    await expect(composer).toHaveValue('断线期间保留的草稿');
+    await expect(historyWarning).toBeHidden();
+    await expect(sendWarning).toBeVisible();
+    await expect(composer).toHaveValue(draft);
   } finally {
     try {await browser?.close();} finally {await stop();}
   }

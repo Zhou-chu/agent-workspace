@@ -46,7 +46,7 @@ export function createChatHistoryLoader({state,info,active,catchUp,threadId,load
       if(!batch||!active()) return;
       if(applyHistoryBatch(state,batch,renderedCursor())) paint(state.items,state.hasMore);
       markRendered();
-      if((explicit&&(catchUp||!fromStart))||info.dataset.error==='refresh'){
+      if(info.dataset.error==='refresh'){
         info.textContent='';
         delete info.dataset.error;
       }
@@ -54,7 +54,8 @@ export function createChatHistoryLoader({state,info,active,catchUp,threadId,load
       if(!active()) return;
       if(error.status===401) return onExpired();
       info.dataset.error='refresh';
-      info.textContent=`消息未刷新：${error.message}`;
+      const text=`消息未刷新：${error.message}`;
+      if(info.textContent!==text) info.textContent=text;
     }
   };
 }

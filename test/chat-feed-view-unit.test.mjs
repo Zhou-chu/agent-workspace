@@ -117,3 +117,29 @@ test('only expiration of the current history view asks for login',async()=>{
   assert.equal(expired,1);
   assert.equal(info.textContent,'');
 });
+
+test('background history failures announce once until the view recovers',async()=>{
+  let current='', writes=0, fail=true;
+  const info={dataset:{},get textContent(){return current;},set textContent(value){current=value;writes++;}};
+  const state={items:[a],cursor:'1',hasMore:false};
+  let renders=0;
+  const load=createChatHistoryLoader({
+    state,info,active:()=>true,catchUp:true,
+    load:async()=>{
+      if(fail) throw Error('暂不可用');
+      return {messages:[a],nextCursor:'1',hasMore:false};
+    },
+    renderedCursor:()=> '1',paint:()=>assert.fail('unchanged view'),markRendered:()=>renders++,
+    onExpired:()=>assert.fail('unexpected login'),
+  });
+  await load(true,true);
+  await load(true,true);
+  assert.equal(writes,1);
+  assert.equal(info.dataset.error,'refresh');
+  fail=false;
+  await load(true,true);
+  await load(true,true);
+  assert.equal(renders,2);
+  assert.equal(writes,2);
+  assert.equal(info.textContent,'');
+});

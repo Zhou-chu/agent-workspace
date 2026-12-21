@@ -249,6 +249,7 @@ async function chatPage(target, epoch) {
     chat.querySelector('.conversation')?.remove();
     if (!room) return;
     const info = notice('status');
+    const historyInfo = notice('status');
     const feed = el('ol', { class: 'feed', 'aria-label': direct?'私聊消息':'群聊消息', tabindex: '0', onscroll: () => {
       void acknowledgeRead();
       if (!feedView.restoringScroll()) {
@@ -308,7 +309,7 @@ async function chatPage(target, epoch) {
     }
     const active=()=>marker===state.epoch;
     const loadHistory=createChatHistoryLoader({
-      state,info,active,catchUp:modern&&direct&&!thread,threadId:thread?.id,
+      state,info:historyInfo,active,catchUp:modern&&direct&&!thread,threadId:thread?.id,
       load:query=>api(path+'?'+query),renderedCursor:()=>renderedCursor,paint:feedView.paint,markRendered,
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
     });
@@ -320,8 +321,8 @@ async function chatPage(target, epoch) {
       document,el,button,roomPath,roomId:room.id,current:active,nextRequestId:requestId,uploadAttachment,
       focusComposer:()=>input.focus({preventScroll:true}),refresh:()=>refresh(true,true),
       onRefreshError:()=>{
-        info.dataset.error='refresh';
-        info.textContent='附件已发送，但消息列表未刷新。';
+        historyInfo.dataset.error='refresh';
+        historyInfo.textContent='附件已发送，但消息列表未刷新。';
       },
       onExpired:()=>mountLogin('登录已失效，请重新登录。'),
     });
@@ -381,7 +382,7 @@ async function chatPage(target, epoch) {
       el('div', { class: 'conversation-bar-inner' }, back, threadBack, headingBox,
         el('div', { class: 'header-actions' }, direct?null:memberButton, iconButton('刷新', 'refresh', () => refresh(true), { class: 'icon-button' }))));
     const conversation = el('article', { class: 'conversation' }, bar,
-      el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
+      el('div', { class: 'conversation-context' }, info, historyInfo, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
     chat.append(conversation);
     state.finishVisibleSend = createChatSendCompletion({
       draft,input,info,active:()=>active()&&view.isCurrent(),refresh:()=>refresh(true),
