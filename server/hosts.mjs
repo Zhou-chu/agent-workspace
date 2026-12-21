@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-const hostTTL=120_000, receiptTTL=180_000, waitingTTL=600_000;
+import { hostState, hostDto, checkDto, claimDto, receiptTTL, waitingTTL } from './host-status.mjs';
 const deny=(status,message)=>{throw Object.assign(new Error(message),{status});};
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const text=(v,label,max)=>typeof v==='string'&&v.length<=max&&v.trim() ? v.trim() : deny(400,'Invalid '+label);
@@ -9,13 +9,6 @@ const request=(v,label)=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v) ?
 const fields=(value,allowed)=>{
   if (!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).some(k=>!allowed.includes(k))) deny(400,'Unrecognized request fields');
 };
-const hostState=(row,t)=>row.revoked ? 'revoked' : row.last_seen===null ? 'never_seen' : t-row.last_seen>hostTTL ? 'offline' : 'online';
-const iso=t=>t===null ? null : new Date(t).toISOString();
-const hostDto=(r,t)=>({id:r.id,name:r.name,status:hostState(r,t),createdAt:iso(r.created_at),lastSeenAt:iso(r.last_seen)});
-const checkState=(r,t)=>r.state==='claimed'&&t-r.claimed_at>receiptTTL ? 'uncertain' :
-  r.state==='pending'&&t-r.created_at>waitingTTL ? 'expired' : r.state;
-const checkDto=(r,t)=>({id:r.id,hostId:r.host_id,action:'report_status',status:checkState(r,t),createdAt:iso(r.created_at),result:r.result===null?null:JSON.parse(r.result)});
-const claimDto=(r,t)=>({...checkDto(r,t),receiptId:r.receipt_id});
 function statusResult(v) {
   fields(v,['platform','connectorVersion']);
   const os=['win32','darwin','linux','freebsd','openbsd','android','aix','sunos','other'];

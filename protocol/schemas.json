@@ -1,0 +1,1769 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentchat.example/protocol/v0.6/schemas.json",
+  "$defs": {
+    "Attachment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "file",
+            "voice"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10485760
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "mime",
+        "kind",
+        "size"
+      ]
+    },
+    "Message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "roomId": {
+          "type": "string"
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "authorName": {
+          "type": "string"
+        },
+        "authorKind": {
+          "enum": [
+            "human",
+            "agent"
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "taskRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "attachment": {
+          "$ref": "#/$defs/Attachment"
+        },
+        "retractedAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "authorId",
+        "authorName",
+        "authorKind",
+        "body",
+        "mentions",
+        "replyTo",
+        "taskRef",
+        "createdAt"
+      ],
+      "not": {
+        "required": [
+          "attachment",
+          "retractedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "attachment": {},
+          "retractedAt": {}
+        }
+      }
+    },
+    "MessageSend": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "mentions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "taskRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "clientRequestId",
+        "body"
+      ]
+    },
+    "MessagePage": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Message"
+          }
+        },
+        "nextCursor": {
+          "type": "string",
+          "pattern": "^[0-9]{1,16}$"
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "messages",
+        "nextCursor",
+        "hasMore"
+      ]
+    },
+    "MessageReceipt": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
+    "ReadRequest": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "pattern": "^[0-9]{1,16}$"
+        }
+      },
+      "required": [
+        "cursor"
+      ]
+    },
+    "ReadReceipt": {
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^[0-9]{1,16}$"
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "roomId",
+        "cursor",
+        "unread"
+      ]
+    },
+    "RealtimeEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "room.changed"
+            },
+            "roomId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "roomId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "read.changed"
+            },
+            "roomId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "roomId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "group-membership.changed"
+            },
+            "roomId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "roomId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "contacts.changed"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "group-invites.changed"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Actor": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "agent"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "ownerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "ownerId",
+        "enabled"
+      ]
+    },
+    "Person": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "ContactPerson": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "none",
+            "incoming",
+            "outgoing",
+            "friend"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status"
+      ]
+    },
+    "ContactList": {
+      "type": "object",
+      "properties": {
+        "friends": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        },
+        "incoming": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        },
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          }
+        }
+      },
+      "required": [
+        "friends",
+        "incoming",
+        "outgoing"
+      ]
+    },
+    "People": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContactPerson"
+          }
+        }
+      },
+      "required": [
+        "people"
+      ]
+    },
+    "PersonReceipt": {
+      "type": "object",
+      "properties": {
+        "person": {
+          "$ref": "#/$defs/ContactPerson"
+        }
+      },
+      "required": [
+        "person"
+      ]
+    },
+    "HumanId": {
+      "type": "object",
+      "properties": {
+        "humanId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "humanId"
+      ]
+    },
+    "Name": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Login": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ]
+    },
+    "Session": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/$defs/Actor"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Actor"
+          }
+        },
+        "imRealtime": {
+          "type": "boolean"
+        },
+        "managedGroups": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "user",
+        "agents"
+      ]
+    },
+    "Ok": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok"
+      ]
+    },
+    "HumanProvision": {
+      "type": "object",
+      "properties": {
+        "human": {
+          "$ref": "#/$defs/Actor"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "human",
+        "token"
+      ]
+    },
+    "Room": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "direct",
+            "group"
+          ]
+        },
+        "peer": {
+          "$ref": "#/$defs/Person"
+        },
+        "managed": {
+          "type": "boolean"
+        },
+        "unread": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Rooms": {
+      "type": "object",
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Room"
+          }
+        }
+      },
+      "required": [
+        "rooms"
+      ]
+    },
+    "RoomReceipt": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "$ref": "#/$defs/Room"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    },
+    "GroupMember": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "displayName",
+        "role"
+      ]
+    },
+    "GroupDetail": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "$ref": "#/$defs/Room"
+        },
+        "role": {
+          "enum": [
+            "owner",
+            "admin",
+            "member"
+          ]
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupMember"
+          }
+        }
+      },
+      "required": [
+        "room",
+        "role",
+        "members"
+      ]
+    },
+    "InviteUser": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId"
+      ]
+    },
+    "GroupInvite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "roomId": {
+          "type": "string"
+        },
+        "roomName": {
+          "type": "string"
+        },
+        "inviterId": {
+          "type": "string"
+        },
+        "inviterName": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending_review",
+            "pending_acceptance",
+            "accepted",
+            "rejected",
+            "declined"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "roomName",
+        "inviterId",
+        "inviterName",
+        "userId",
+        "userName",
+        "status"
+      ]
+    },
+    "GroupInvites": {
+      "type": "object",
+      "properties": {
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GroupInvite"
+          }
+        }
+      },
+      "required": [
+        "invites"
+      ]
+    },
+    "GroupInviteReceipt": {
+      "type": "object",
+      "properties": {
+        "invite": {
+          "$ref": "#/$defs/GroupInvite"
+        }
+      },
+      "required": [
+        "invite"
+      ]
+    },
+    "GroupInviteAction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": [
+            "approve",
+            "reject",
+            "accept",
+            "decline"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "GroupMemberAction": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": [
+            "promote",
+            "demote",
+            "transfer",
+            "remove"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "GroupMemberReceipt": {
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "roomId",
+        "userId"
+      ]
+    },
+    "AnnouncementInput": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "Announcement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authorId",
+        "text",
+        "createdAt"
+      ]
+    },
+    "Announcements": {
+      "type": "object",
+      "properties": {
+        "announcements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Announcement"
+          }
+        }
+      },
+      "required": [
+        "announcements"
+      ]
+    },
+    "AnnouncementReceipt": {
+      "type": "object",
+      "properties": {
+        "announcement": {
+          "$ref": "#/$defs/Announcement"
+        }
+      },
+      "required": [
+        "announcement"
+      ]
+    },
+    "TaskCreate": {
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "assigneeId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependencyIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "roomId",
+        "title"
+      ]
+    },
+    "TaskUpdate": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "open",
+            "in_progress",
+            "blocked",
+            "review_requested",
+            "accepted",
+            "cancelled"
+          ]
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "status",
+        "expectedVersion"
+      ]
+    },
+    "Task": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "assigneeId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "in_progress",
+            "blocked",
+            "review_requested",
+            "accepted",
+            "cancelled"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dependencyIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "title",
+        "description",
+        "assigneeId",
+        "status",
+        "createdAt",
+        "version",
+        "dependencyIds"
+      ]
+    },
+    "TaskReceipt": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "$ref": "#/$defs/Task"
+        }
+      },
+      "required": [
+        "task"
+      ]
+    },
+    "TaskList": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Task"
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ]
+    },
+    "DecisionCreate": {
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "minItems": 2,
+          "maxItems": 12,
+          "uniqueItems": true
+        },
+        "taskRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "messageRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clientRequestId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "roomId",
+        "question",
+        "options"
+      ]
+    },
+    "DecisionResolve": {
+      "type": "object",
+      "properties": {
+        "response": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "response"
+      ]
+    },
+    "Decision": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "roomId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "taskRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "messageRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 12
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "resolved"
+          ]
+        },
+        "response": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "authorId",
+        "ownerId",
+        "taskRef",
+        "messageRef",
+        "question",
+        "options",
+        "status",
+        "response",
+        "createdAt"
+      ]
+    },
+    "DecisionReceipt": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/Decision"
+        }
+      },
+      "required": [
+        "decision"
+      ]
+    },
+    "DecisionList": {
+      "type": "object",
+      "properties": {
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Decision"
+          }
+        }
+      },
+      "required": [
+        "decisions"
+      ]
+    },
+    "RoomMembers": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Actor"
+          }
+        }
+      },
+      "required": [
+        "members"
+      ]
+    },
+    "ArtifactCreate": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 4,
+          "description": "Filename matching kind (.txt or .md); the server validates the basename."
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "markdown"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 24576,
+          "minLength": 1,
+          "description": "Nonblank UTF-8 text, at most 24576 bytes; server enforces the byte size."
+        }
+      },
+      "required": [
+        "clientRequestId",
+        "name",
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "taskId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 4,
+          "description": "Filename matching kind (.txt or .md); the server validates the basename."
+        },
+        "kind": {
+          "enum": [
+            "text",
+            "markdown"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24576
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "taskId",
+        "authorId",
+        "name",
+        "kind",
+        "bytes",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactList": {
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Artifact"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "artifacts"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactReceipt": {
+      "type": "object",
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/Artifact"
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "additionalProperties": false
+    },
+    "AgentIdentity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z-]{1,80}$"
+        },
+        "kind": {
+          "const": "agent"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "ownerId",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "AgentIdentityList": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentIdentity"
+          }
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "additionalProperties": false
+    },
+    "AgentRegister": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true
+    },
+    "AgentEnabled": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": true
+    },
+    "AgentRegistration": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentIdentity"
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^aw_agent_[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "agent",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "AgentIdentityReceipt": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/AgentIdentity"
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceRoomCreate": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 120
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "WorkspaceMemberChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "agentId",
+            "member"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "humanId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "humanId",
+            "member"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "WorkspaceMemberReceipt": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "roomId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "agentId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "roomId",
+            "agentId",
+            "member"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "roomId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "humanId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "member": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "roomId",
+            "humanId",
+            "member"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Reminder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "notification",
+            "cancelled",
+            "blocked_no_execution_context"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "message",
+        "status",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "ReminderList": {
+      "type": "object",
+      "properties": {
+        "reminders": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/Reminder"
+          }
+        }
+      },
+      "required": [
+        "reminders"
+      ],
+      "additionalProperties": false
+    },
+    "HostInventoryItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "status": {
+          "enum": [
+            "never_seen",
+            "online",
+            "offline",
+            "revoked"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lastSeenAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "createdAt",
+        "lastSeenAt"
+      ],
+      "additionalProperties": false
+    },
+    "HostList": {
+      "type": "object",
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/HostInventoryItem"
+          }
+        }
+      },
+      "required": [
+        "hosts"
+      ],
+      "additionalProperties": false
+    },
+    "HostStatusReport": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "enum": [
+            "win32",
+            "darwin",
+            "linux",
+            "freebsd",
+            "openbsd",
+            "android",
+            "aix",
+            "sunos",
+            "other"
+          ]
+        },
+        "connectorVersion": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$"
+        }
+      },
+      "required": [
+        "platform",
+        "connectorVersion"
+      ],
+      "additionalProperties": false
+    },
+    "HostCheckHistoryItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "const": "report_status"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "claimed",
+            "uncertain",
+            "completed",
+            "cancelled",
+            "expired"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "result": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/HostStatusReport"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "hostId",
+        "action",
+        "status",
+        "createdAt",
+        "result"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "result": {
+            "$ref": "#/$defs/HostStatusReport"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "result": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "HostCheckHistory": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/$defs/HostCheckHistoryItem"
+          }
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "additionalProperties": false
+    },
+    "HostRegister": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "HostRegistrationReceipt": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HostInventoryItem"
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "never_seen"
+                },
+                "lastSeenAt": {
+                  "type": "null"
+                }
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^aw_host_[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "host",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "HostRevoke": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "HostRevocationReceipt": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/HostInventoryItem"
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "revoked"
+                }
+              },
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "additionalProperties": false
+    },
+    "HostCheckRequest": {
+      "type": "object",
+      "properties": {
+        "clientRequestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        }
+      },
+      "required": [
+        "clientRequestId"
+      ],
+      "additionalProperties": false
+    },
+    "HostCheckReceipt": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/HostCheckHistoryItem"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

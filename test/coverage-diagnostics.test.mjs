@@ -160,3 +160,18 @@ test('ambiguous legacy period data is not resolved by guessing',async()=>{
   assert.match(rendered,/project.*new_coverage.*ambiguous-metric-period.*1/);
   assert.doesNotMatch(rendered,/77\.1|39\.5/);
 });
+
+test('strict unit selection requires a complete NUL-delimited tracked inventory', async()=>{
+  const {selectUnitTests}=await import('../scripts/unit-inventory.mjs');
+  const layers={'tests/a test.mjs':'unit','tests/b.spec.mjs':'e2e'};
+  const tracked='tests/b.spec.mjs\0tests/a test.mjs\0';
+  assert.deepEqual(selectUnitTests(tracked,layers),{
+    unit:['tests/a test.mjs'],counts:{unit:1,component:0,integration:0,e2e:1},
+  });
+  for(const report of ['',tracked.slice(0,-1),tracked+'extra.test.mjs\0',
+    'tests/a test.mjs\0','tests/b.spec.mjs\0tests/b.spec.mjs\0tests/a test.mjs\0']) {
+    assert.throws(()=>selectUnitTests(report,layers),/inventory/i);
+  }
+  assert.throws(()=>selectUnitTests(tracked,{...layers,'tests/b.spec.mjs':'unknown'}),/inventory/i);
+  assert.throws(()=>selectUnitTests(tracked,{...layers,'tests/a test.mjs':'component'}),/No independently classified/);
+});

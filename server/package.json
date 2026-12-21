@@ -1,0 +1,12 @@
+{
+  "name": "@agentchat/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24.0.0"},
+  "scripts": {
+    "start": "node api.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {"ws": "8.23.0"}
+}

@@ -20,6 +20,13 @@ async function harness(t) {
   const nativeFetch = globalThis.fetch;
   const page = await nativeFetch(origin);
   assert.equal(page.status, 200);
+  for (const [path,type] of [["/app.mjs","text/javascript"],["/styles.css","text/css"]]) {
+    const asset=await nativeFetch(origin+path);
+    assert.equal(asset.status,200);
+    assert.ok(asset.headers.get("content-type").startsWith(type));
+    assert.ok((await asset.text()).length>0);
+  }
+  assert.equal((await nativeFetch(origin+"/package.json")).status,404);
   const dom = new JSDOM(await page.text(), { url: origin, pretendToBeVisual: true });
   t.after(() => dom.window.close());
   let cookie, tick, intercept = null;
@@ -97,8 +104,9 @@ async function harness(t) {
     });
     return [res.status, await res.json()];
   };
-  await import('../web/app.mjs');
+  await import('../frontend/public/app.mjs');
   await element('#login-token');
+  assert.equal(dom.window.document.querySelector('.login-heading h1').textContent,'AgentChat');
   async function login(secret = token) {
     field('访问密钥', secret);
     submit('.login form');
@@ -134,8 +142,25 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
   await t.test('chat uses room membership, explicit mentions and safe idempotent retry', async () => {
     await h.login('wrong-synthetic-key');
     await h.wait(() => h.d.querySelector('.login [role=alert]').textContent.length > 0, 'login fails');
+    let loginPosts=0, incompleteSession=true;
+    h.intercept((call,work)=>{
+      if(call.method==='POST'&&call.path==='/api/login') loginPosts++;
+      if(incompleteSession&&call.path==='/api/session') {
+        incompleteSession=false;
+        return new Response(JSON.stringify({user:{id:'owner'},agents:[]}));
+      }
+      return work();
+    });
+    await h.login();
+    await h.text('无法确认登录状态，请重新登录。');
+    assert.equal(h.d.querySelector('#login-token').value,'');
+    assert.equal(h.d.querySelector('.composer'),null);
+    assert.equal(loginPosts,1);
+    await h.login();
     await h.login();
     await h.element('.composer');
+    assert.equal(loginPosts,2,'repeat form submission must not create a second session');
+    h.intercept(null);
     const agentKey = await createAgent(h);
     await h.click('停用');
     await h.find('.badge', '已停用身份');
@@ -209,6 +234,19 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
   await h.click('@Alpha');
   await h.click('@Alpha ×');
   await h.click('@Alpha');
+  h.intercept((call,work)=>call.method==='GET'&&call.path.endsWith('/members')
+    ? new Response(JSON.stringify({members:[{id:'',name:'Bad roster',kind:'agent',enabled:true}]}))
+    : work());
+  await h.click('成员');
+  await h.text('群成员列表无法确认，请重试。');
+  assert.ok(h.named('button','@Alpha ×'),'unconfirmed member list must preserve the current explicit mention');
+  h.intercept((call,work)=>{
+    if(call.method==='POST'&&call.path.endsWith('/messages')) sends.push(call.body);
+    return work();
+  });
+  await h.click('重试成员列表');
+  await h.find('button','移出群聊');
+  await h.click('成员');
   beginSend('explicit mention');
   await h.find('.message .body', 'explicit mention');
   assert.equal((await reminders()).length, 1);
@@ -266,7 +304,32 @@ test('workspace UI integrates with HTTP and SQLite across one owner session', as
     h.field('问题', 'Choose a review outcome');
     h.submit(h.field('可选答案', 'A').form);
     await h.text('请输入至少两个');
-    h.submit(h.field('可选答案', 'A\nB').form);
+    const beforeCreate = h.requests.length;
+    let loseDecisionReceipt = true;
+    h.intercept(async (call, forward) => {
+      if (call.path === '/api/decisions' && call.method === 'POST' && loseDecisionReceipt) {
+        loseDecisionReceipt = false;
+        const response = await forward();
+        assert.equal(response.status, 201);
+        await response.json();
+        throw new Error('决定事项回执丢失');
+      }
+      return forward();
+    });
+    const options = h.field('可选答案', 'A\nB');
+    h.submit(options.form);
+    await h.text('决定事项回执丢失');
+    assert.equal(options.value, 'A\nB');
+    h.submit(options.form);
+    await h.find('h2', 'Choose a review outcome');
+    h.intercept(null);
+    const creates = h.requests.slice(beforeCreate).filter(call => call.path === '/api/decisions' && call.method === 'POST');
+    assert.equal(creates.length, 2);
+    assert.ok(creates[0].body.clientRequestId);
+    assert.equal(creates[0].body.clientRequestId, creates[1].body.clientRequestId);
+    const [decisionStatus, decisionList] = await h.asAnotherOwnerClient('GET', '/api/decisions');
+    assert.equal(decisionStatus, 200);
+    assert.equal(decisionList.decisions.filter(item => item.question === 'Choose a review outcome').length, 1);
     await h.click('B');
     await h.text('已选：B');
     await h.click('项目任务');
