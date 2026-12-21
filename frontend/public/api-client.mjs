@@ -23,6 +23,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
   let pending;
   let handshake;
   let running=false;
+  let connected=false;
   let failures=0;
 
   function scheduleRetry() {
@@ -61,6 +62,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     current.addEventListener('open',()=>{
       if(socket!==current||opened) return;
       opened=true;
+      connected=true;
       clearHandshake();
       failures=0;
       onOpen();
@@ -72,6 +74,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     });
     current.addEventListener('close',()=>{
       if(socket!==current) return;
+      connected=false;
       clearHandshake();
       socket=undefined;
       scheduleRetry();
@@ -79,6 +82,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
   }
 
   return {
+    isConnected:()=>connected,
     start() {
       if(running) return;
       running=true;
@@ -86,6 +90,7 @@ export function createImConnection({location,connect,onOpen,onEvent,schedule=set
     },
     stop() {
       running=false;
+      connected=false;
       clearHandshake();
       if(pending) cancel(pending.id);
       pending=undefined;

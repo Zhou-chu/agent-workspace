@@ -651,6 +651,7 @@ function settingsPage(target,epoch) {
 const { poll, returnToChat } = createChatActivity(state, {
   visibility: () => document.visibilityState,
   hasFocus: () => document.hasFocus(),
+  realtimeConnected: realtime.isConnected,
 });
 globalThis.setInterval(poll, 5000);
 document.addEventListener('visibilitychange', returnToChat);

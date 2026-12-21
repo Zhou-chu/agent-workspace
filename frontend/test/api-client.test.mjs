@@ -107,6 +107,7 @@ test('realtime retries with backoff, reconciles once after open, and ignores sta
   connection.start();
   connection.start();
   assert.equal(sockets.length,1);
+  assert.equal(connection.isConnected(),false);
   sockets[0].close(); retry(200);
   sockets[1].close(); retry(400);
   sockets[0].dispatchEvent(new Event('open'));
@@ -117,7 +118,9 @@ test('realtime retries with backoff, reconciles once after open, and ignores sta
   message(sockets[2],'unknown');
   message(sockets[2],'contacts.changed');
   assert.deepEqual(events,['open',{type:'contacts.changed'}]);
+  assert.equal(connection.isConnected(),true);
   sockets[2].close();
+  assert.equal(connection.isConnected(),false);
   assert.equal([...timers.values()][0].delay,200);
   const stale=[...timers.values()][0].run;
   connection.stop(); stale();

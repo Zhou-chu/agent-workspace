@@ -56,10 +56,12 @@ export function createWorkspaceTheme({ read, write, apply }) {
   };
 }
 
-export function createChatActivity(state, { visibility, hasFocus }) {
+export function createChatActivity(state, { visibility, hasFocus, realtimeConnected }) {
   return {
     poll() {
-      if (state.session && !state.session.imRealtime && state.page === 'chat' && visibility() !== 'hidden') state.tick?.();
+      if (!state.session || state.page !== 'chat' || visibility() === 'hidden') return;
+      if (!state.session.imRealtime) state.tick?.();
+      else if (!realtimeConnected()) state.reconcile?.();
     },
     returnToChat() {
       if (state.page === 'chat' && visibility() === 'visible' && hasFocus()) state.reconcile?.();

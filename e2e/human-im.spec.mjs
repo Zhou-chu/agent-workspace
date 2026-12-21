@@ -1165,3 +1165,30 @@ test('device check retries an incomplete success receipt without queuing twice',
     try { await browser?.close(); } finally { await stop(); }
   }
 });
+
+test('a visible chat receives new messages through HTTP when the WebSocket cannot connect', async () => {
+  const {origin,ownerKey,stop}=await launch();
+  let browser;
+  try {
+    browser=await chromium.launch({executablePath:process.env.AGENTCHAT_CHROMIUM||undefined});
+    const page=await browser.newPage();
+    let blocked=0;
+    await page.routeWebSocket(/\/ws$/,route=>{blocked++; return route.close();});
+    const firstHistory=page.waitForResponse(response=>
+      new URL(response.url()).pathname==='/api/rooms/general/messages'&&response.ok());
+    await login(page,origin,ownerKey);
+    await (await firstHistory).finished();
+    await expect.poll(()=>blocked).toBeGreaterThan(0);
+    const composer=page.getByLabel('消息正文');
+    await composer.fill('断线期间保留的草稿');
+    const incoming='WebSocket 断线期间的新消息';
+    const saved=await page.request.post(origin+'/api/rooms/general/messages',{
+      data:{clientRequestId:'http-fallback-message',body:incoming,mentions:[]},
+    });
+    expect(saved.ok()).toBeTruthy();
+    await expect(page.locator('.message .body').getByText(incoming,{exact:true})).toBeVisible({timeout:12000});
+    await expect(composer).toHaveValue('断线期间保留的草稿');
+  } finally {
+    try {await browser?.close();} finally {await stop();}
+  }
+});

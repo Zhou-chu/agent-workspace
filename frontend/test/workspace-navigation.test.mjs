@@ -142,7 +142,7 @@ test('fallback polling only runs in a visible legacy chat with a session', () =>
   const calls = [];
   const state = { page: 'chat', session: { imRealtime: false }, tick: () => calls.push('tick') };
   let visibility = 'hidden';
-  const activity = createChatActivity(state, { visibility: () => visibility, hasFocus: () => true });
+  const activity = createChatActivity(state, { visibility: () => visibility, hasFocus: () => true, realtimeConnected: () => true });
   activity.poll();
   visibility = 'visible';
   activity.poll();
@@ -170,4 +170,24 @@ test('focus reconciliation ignores other pages, hidden tabs and unfocused docume
   state.page = 'settings';
   activity.returnToChat();
   assert.deepEqual(calls, ['reconcile']);
+});
+
+test('modern chat reconciles through HTTP only while the visible socket is unavailable', () => {
+  const calls = [];
+  const state = { page: 'chat', session: { imRealtime: true }, reconcile: () => calls.push('reconcile') };
+  let connected = false, visibility = 'visible';
+  const activity = createChatActivity(state, {
+    visibility: () => visibility, hasFocus: () => true, realtimeConnected: () => connected,
+  });
+  activity.poll();
+  connected = true;
+  activity.poll();
+  connected = false;
+  visibility = 'hidden';
+  activity.poll();
+  visibility = 'visible';
+  activity.poll();
+  state.session = null;
+  activity.poll();
+  assert.deepEqual(calls, ['reconcile', 'reconcile']);
 });
