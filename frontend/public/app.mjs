@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, createChatMemberToggle, readCursorInChatViewport, humanTime } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, createChatSendCompletion, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, createChatMemberToggle, readCursorInChatViewport, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -387,17 +387,10 @@ async function chatPage(target, epoch) {
     const conversation = el('article', { class: 'conversation' }, bar,
       el('div', { class: 'conversation-context' }, info, memberPanel), feed, el('div', { class: 'composer-dock' }, form));
     chat.append(conversation);
-    state.finishVisibleSend = async (owner, cleared) => {
-      if (owner !== draft || marker !== state.epoch || !view.isCurrent()) return;
-      if (cleared) {
-        input.value = draft.body;
-        setMentionPicker(false);
-        paintMentions(); paintReply();
-      }
-      if (info.dataset.error === 'post') delete info.dataset.error;
-      info.textContent = '';
-      await refresh(true);
-    };
+    state.finishVisibleSend = createChatSendCompletion({
+      draft,input,info,active:()=>active()&&view.isCurrent(),refresh:()=>refresh(true),
+      resetPickers:()=>{setMentionPicker(false);paintMentions();paintReply();},
+    });
     paintMentions(); paintReply();
     refresh(true);
     if(!direct&&!group) void refreshMembers();

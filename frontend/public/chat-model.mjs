@@ -120,6 +120,19 @@ export function createChatTextControls({el,icon,draft,info,isActive,send,login})
   return {input,submit,onSubmit:createTextComposerSubmit({submit,input,draft,info,isActive,send,login})};
 }
 
+export function createChatSendCompletion({draft,input,info,active,resetPickers,refresh}) {
+  return async (owner,cleared)=>{
+    if(owner!==draft||!active()) return;
+    if(cleared){
+      input.value=draft.body;
+      resetPickers();
+    }
+    if(info.dataset.error==='post') delete info.dataset.error;
+    if(info.dataset.error!=='refresh') info.textContent='';
+    await refresh();
+  };
+}
+
 export async function sendTextDraft({draft,roomId,authorId,defaultReplyTo,nextRequestId,post,isCurrent,finish}) {
   const {payload,receipt}=beginDraftSend(draft,nextRequestId);
   const response=await post(payload);

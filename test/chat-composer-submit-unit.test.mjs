@@ -102,3 +102,34 @@ test('text controls preserve typed input and do not send during IME composition'
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(submit.disabled,false);
 });
+
+test('confirmed send updates only its visible draft and retains an unresolved refresh warning',async()=>{
+  const draft={body:''},input={value:'sent text'},info={dataset:{error:'refresh'},textContent:'未刷新'};
+  const events=[];
+  let active=true;
+  const finish=model.createChatSendCompletion({
+    draft,input,info,active:()=>active,resetPickers:()=>events.push('reset'),
+    refresh:async()=>events.push('refresh'),
+  });
+  await finish({body:''},true);
+  assert.deepEqual(events,[]);
+  await finish(draft,true);
+  assert.equal(input.value,'');
+  assert.equal(info.textContent,'未刷新');
+  assert.equal(info.dataset.error,'refresh');
+  assert.deepEqual(events,['reset','refresh']);
+  active=false;
+  await finish(draft,true);
+  assert.deepEqual(events,['reset','refresh']);
+});
+
+test('confirmed send clears only the prior send failure without wiping a newer draft',async()=>{
+  const draft={body:'next'},input={value:'next'},info={dataset:{error:'post'},textContent:'未确认发送'};
+  const finish=model.createChatSendCompletion({
+    draft,input,info,active:()=>true,resetPickers:()=>assert.fail('new draft not reset'),refresh:async()=>{},
+  });
+  await finish(draft,false);
+  assert.equal(input.value,'next');
+  assert.equal(info.textContent,'');
+  assert.equal(info.dataset.error,undefined);
+});
