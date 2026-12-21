@@ -868,6 +868,18 @@ export function applyRoomSnapshot(state, next, {purge,save}) {
   return true;
 }
 
+export function createRoomListApply({state,purge,save,open,paint,clearFeedback,retryFocused,restoreFocus}){
+  return next=>{
+    const restore=retryFocused();
+    if(JSON.stringify(next)!==JSON.stringify(state.rooms)){
+      if(applyRoomSnapshot(state,next,{purge,save})) open();
+      else paint();
+    }
+    clearFeedback();
+    if(restore) restoreFocus();
+  };
+}
+
 /** Retire revoked membership even when the conversation UI is not mounted. */
 export function discardCachedRoom(state, id, {purge,preferred,save}) {
   purge(id);

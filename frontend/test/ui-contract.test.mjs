@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as chatModel from '../public/chat-model.mjs';
-import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, createChatMemberToggle, readCursorInChatViewport, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
+import { createAttachmentSender, beginVoiceCapture, beginDraftSend, completeDraftSend, requireTextSendReceipt, requireAttachmentReceipt, requireRetractionReceipt, createReadAcknowledger, requireReadReceipt, createRoomRefresher, createChatEventHandler, applyRoomSnapshot, collectRoomPages, contactAction, requireDirectRoomReceipt, contactReceiptNotice, createChatPayload, mergeMessages, chooseRoom, createChatMemberToggle, createRoomListApply, readCursorInChatViewport, visibleReadCursor, humanTime, stateLabel, messagePresentation, messageFeedRows, roomPresentation, groupInviteSummary, emptyChatPresentation, isSendShortcut } from '../public/chat-model.mjs';
 
 test('ordinary text and ordinary replies cannot implicitly wake an agent', () => {
   assert.deepEqual(createChatPayload({ body: ' @agent ?', replyTo: 'old' }, 'id'), {
@@ -1611,4 +1611,24 @@ test('group member toggle refreshes after success and permits retry after failur
   assert.equal(refreshes,1);
   assert.deepEqual(requests,[{agentId:'agent-2',member:false},{agentId:'agent-2',member:false}]);
   assert.equal(control.disabled,false);
+});
+
+test('room list retry restores focus without reopening an unchanged conversation',()=>{
+  const state={rooms:[{id:'room-a',name:'A',managed:true}],roomId:'room-a'};
+  const calls=[];
+  let retryFocused=true;
+  const apply=createRoomListApply({state,purge:id=>calls.push(['purge',id]),save:id=>calls.push(['save',id]),
+    open:()=>calls.push('open'),paint:()=>calls.push('paint'),clearFeedback:()=>calls.push('clear'),
+    retryFocused:()=>retryFocused,restoreFocus:()=>calls.push('focus'),
+  });
+  apply([{id:'room-a',name:'A',managed:true}]);
+  assert.deepEqual(calls,['clear','focus']);
+  calls.length=0;
+  retryFocused=false;
+  apply([{id:'room-a',name:'renamed',managed:true}]);
+  assert.deepEqual(calls,['paint','clear']);
+  calls.length=0;
+  apply([{id:'room-b',name:'B'}]);
+  assert.equal(state.roomId,'room-b');
+  assert.deepEqual(calls,[['purge','room-a'],['save','room-b'],'open','clear']);
 });

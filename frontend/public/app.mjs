@@ -6,7 +6,7 @@ import { createLoginView, createWorkspaceShell } from './workspace-shell.mjs';
 import { createChatAttachmentControls } from './chat-attachment-status-view.mjs';
 import { createPageNavigator, createSessionBootstrap, createWorkspaceTheme, createChatActivity, resetPageBindings } from './workspace-navigation.mjs';
 import { renderTaskArtifacts } from './task-artifact-view.mjs';
-import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, createChatSendCompletion, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, applyRoomSnapshot, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, createChatMemberToggle, readCursorInChatViewport, humanTime } from './chat-model.mjs';
+import { readWorkspaceSession, createHumanInvitation, createRoomViewCache, createHistoryRefreshQueue, createBrowserVoiceComposerToggle, createChatTextControls, createChatSendCompletion, sendTextDraft, createRetractionQueue, createReadAcknowledger, requireReadReceipt, createRoomRefresher, readRoomListReceipt, createChatEventHandler, initializeChatRooms, createRoomListApply, removeVisibleRoom, discardCachedRoom, createRoomMemberRefresh, createChatMemberToggle, readCursorInChatViewport, humanTime } from './chat-model.mjs';
 import { hostStatus, checkStatus, mayRequestCheck, createDeviceCheckHistoryLoader, createDeviceCheckRequests, createHostListModel } from './host-model.mjs';
 import { createChatFeedView, createChatHistoryLoader } from './chat-feed-view.mjs';
 import { icon } from './icons.mjs';
@@ -192,16 +192,12 @@ async function chatPage(target, epoch) {
   const refreshRooms=createRoomRefresher({
     active:()=>activeChat()&&modern,
     load:async()=>readRoomListReceipt(await api('/api/rooms')),
-    apply:next=>{
-      const restoreFocus=document.activeElement===retryRooms;
-      if(JSON.stringify(next)!==JSON.stringify(state.rooms)) {
-        if(applyRoomSnapshot(state,next,{purge:purgeRoomView,save:id=>storage.set('workspace.room',id)})) {
-          openRoom();
-        } else paintRooms();
-      }
-      roomRefreshFeedback.hidden=true;
-      if(restoreFocus) (roomRows.querySelector('[aria-current]')??roomHead.querySelector('h2'))?.focus();
-    },
+    apply:createRoomListApply({
+      state,purge:purgeRoomView,save:id=>storage.set('workspace.room',id),open:openRoom,paint:paintRooms,
+      clearFeedback:()=>{roomRefreshFeedback.hidden=true;},
+      retryFocused:()=>document.activeElement===retryRooms,
+      restoreFocus:()=>(roomRows.querySelector('[aria-current]')??roomHead.querySelector('h2'))?.focus(),
+    }),
     onExpired:()=>mountLogin('登录已失效，请重新登录。'),
     onError:()=>{roomRefreshFeedback.hidden=false;},
   });
