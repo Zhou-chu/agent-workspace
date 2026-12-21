@@ -132,3 +132,73 @@ test('message target policy stops at the first invalid target before reading lat
   assert.throws(()=>workspace.resolveWorkspaceMessageTargets('r1',input,{...valid,hasTask:()=>false}),
     {status:400,message:'Task must belong to this room'});
 });
+
+// Message history policy against ordinary in-memory dependencies.
+test('history verifies room membership before fetching a thread or messages', () => {
+  const error = new Error('membership required');
+  const history = workspace.createWorkspaceHistoryPolicy({
+    requireMembership() { throw error; },
+    findThread() { assert.fail('thread fetched without membership'); },
+    readMessages() { assert.fail('messages fetched without membership'); },
+  });
+  assert.throws(() => history({ id: 'alice', kind: 'human' }, 'general', { thread: 'root' }), error);
+});
+
+test('human history forwards the requested page and returns a stable next cursor without saving it', () => {
+  const human = { id: 'alice', kind: 'human' }, events = [];
+  const row = seq => ({ id: 'm' + seq, room_id: 'general', body: 'hello', mentions: '[]', seq });
+  const history = workspace.createWorkspaceHistoryPolicy({
+    requireMembership: (...args) => events.push(args),
+    findThread: id => (events.push(id), { room_id: 'general', reply_to: null }),
+    loadCursor() { assert.fail('human cursor loaded'); },
+    saveCursor() { assert.fail('human cursor saved'); },
+    readMessages: args => (events.push(args), [row(4), row(5)]),
+  });
+  const p = history(human, 'general', { after: '3', limit: 1, thread: 'root' });
+  assert.deepEqual(events, [[human, 'general'], 'root', { roomId: 'general', thread: 'root', after: 3, limit: 2 }]);
+  assert.deepEqual(p.messages.map(m => m.id), ['m4']);
+  assert.equal(p.nextCursor, '4');
+  assert.equal(p.hasMore, true);
+});
+
+test('history reports a missing thread without fetching replies', () => {
+  const history = workspace.createWorkspaceHistoryPolicy({
+    requireMembership() {}, findThread: () => null,
+    readMessages() { assert.fail('read after missing thread'); },
+  });
+  assert.throws(() => history({ id: 'alice', kind: 'human' }, 'general', { thread: 'missing' }), { status: 404 });
+});
+
+test('ordinary history cursor remains unchanged for an empty page', () => {
+  const history = workspace.createWorkspaceHistoryPolicy({ requireMembership() {}, readMessages: () => [] });
+  assert.deepEqual(history({ id: 'alice', kind: 'human' }, 'general', { after: '12' }),
+    { messages: [], nextCursor: '12', hasMore: false });
+});
+
+test('history rejects invalid pagination before querying and rejects named consumer for humans', () => {
+  const history = workspace.createWorkspaceHistoryPolicy({
+    requireMembership() {},
+    readMessages() { assert.fail('invalid history query'); },
+    loadCursor() { assert.fail('human cursor loaded'); },
+  });
+  const user = { id: 'alice', kind: 'human' };
+  assert.throws(() => history(user, 'general', { limit: 0 }), { status: 400 });
+  assert.throws(() => history(user, 'general', { consumer: 'desktop' }), { status: 400 });
+});
+
+test('a named chat consumer resumes its own history and saves only a delivered page', () => {
+  const reads = [], writes = [];
+  const history = workspace.createWorkspaceHistoryPolicy({
+    requireMembership() {},
+    loadCursor: key => (reads.push(key), 12),
+    readMessages: ({ after }) => after === 12
+      ? [{ id: 'm13', room_id: 'general', body: 'hello', mentions: '[]', seq: 13 }] : [],
+    saveCursor: (...args) => writes.push(args),
+  });
+  const user = { id: 'helper', kind: 'agent' };
+  const key = { actorId: 'helper', consumer: 'desktop', roomId: 'general', thread: '' };
+  assert.equal(history(user, 'general', { consumer: 'desktop' }).nextCursor, '13');
+  assert.equal(history(user, 'general', { consumer: 'desktop', after: '13' }).nextCursor, '13');
+  assert.deepEqual(reads, [key, key]);
+  assert.deepEqual(writes, [[key, 13]]);
+});

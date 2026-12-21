@@ -125,6 +125,27 @@ function isWorkspaceThreadRoot(row,roomId) {
   return Boolean(row && row.room_id===roomId && row.reply_to===null);
 }
 
+// History orchestration owns pagination and the existing opt-in consumer semantics.
+// The adapter retains membership checks, query ordering and cursor persistence.
+export function createWorkspaceHistoryPolicy({
+  requireMembership, findThread, loadCursor, readMessages, saveCursor,
+}) {
+  return (actor, roomId, input) => {
+    requireMembership(actor,roomId);
+    const thread = optional(input.thread,'thread');
+    if (thread && !isWorkspaceThreadRoot(findThread(thread),roomId)) reject(404,'Thread not found');
+    const consumer = optional(input.consumer,'consumer');
+    if (consumer && actor.kind !== 'agent') reject(400,'Consumer is only valid for agents');
+    const consumerKey = consumer ? {actorId:actor.id,consumer,roomId,thread:thread??''} : null;
+    const previous = consumerKey ? loadCursor(consumerKey) : null;
+    const {cursor,after,limit} = normalizeMessagePage(input,previous);
+    const rows = readMessages({roomId,thread,after,limit:limit+1});
+    const page = buildWorkspaceMessagePage(rows,cursor,limit);
+    if (consumerKey && page.messages.length) saveCursor(consumerKey,Number(page.nextCursor));
+    return page;
+  };
+}
+
 // Read-only decision before inserting the message or its reminders.
 export function resolveWorkspaceMessageTargets(roomId,{mentions,replyTo,taskRef},{
   findActor,hasMember,findThread,hasTask,
@@ -274,6 +295,14 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         AND message_id IN (SELECT id FROM messages WHERE room_id=?)`,agentId,roomId);
     },
   });
+  const listMessages=createWorkspaceHistoryPolicy({
+    requireMembership,findThread,
+    loadCursor:({actorId,consumer,roomId,thread})=>get('SELECT cursor FROM chat_consumers WHERE actor_id=? AND consumer_id=? AND room_id=? AND thread=?',actorId,consumer,roomId,thread)?.cursor,
+    readMessages:({roomId,thread,after,limit})=>thread
+      ? all(msgSelect + ' WHERE m.room_id=? AND m.seq>? AND (m.id=? OR m.reply_to=?) ORDER BY m.seq LIMIT ?',roomId,after,thread,thread,limit)
+      : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,after,limit),
+    saveCursor:({actorId,consumer,roomId,thread},cursor)=>run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,actorId,consumer,roomId,thread,cursor),
+  });
   return {
     owner: getActor('owner'), hosts, contacts, groups, sessionBindings:bindings.owner, health: () => get('SELECT 1'), close: () => db.close(),
     artifacts:openArtifacts(db,{requireMembership,tx,reject}),
@@ -382,21 +411,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
         return projectWorkspaceMessage(getMessage(messageId));
       });
     },
-    listMessages(a,roomId,input) {
-      requireMembership(a,roomId);
-      const thread = optional(input.thread,'thread');
-      if (thread && !isWorkspaceThreadRoot(findThread(thread),roomId)) reject(404,'Thread not found');
-      const consumer = optional(input.consumer,'consumer');
-      if (consumer && a.kind !== 'agent') reject(400,'Consumer is only valid for agents');
-      const previous = consumer ? get('SELECT cursor FROM chat_consumers WHERE actor_id=? AND consumer_id=? AND room_id=? AND thread=?',a.id,consumer,roomId,thread??'')?.cursor : null;
-      const {cursor,after,limit} = normalizeMessagePage(input,previous);
-      const rows = thread
-        ? all(msgSelect + ' WHERE m.room_id=? AND m.seq>? AND (m.id=? OR m.reply_to=?) ORDER BY m.seq LIMIT ?',roomId,after,thread,thread,limit+1)
-        : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,after,limit+1);
-      const page = buildWorkspaceMessagePage(rows,cursor,limit);
-      if (consumer && page.messages.length) run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,a.id,consumer,roomId,thread??'',Number(page.nextCursor));
-      return page;
-    },
+    listMessages,
     send(a,roomId,input,trustedAttachment=null) {
       const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
         normalizeMessageSend(roomId,input,trustedAttachment);
