@@ -161,6 +161,32 @@ export function resolveWorkspaceMessageTargets(roomId,{mentions,replyTo,taskRef}
   return recipients;
 }
 
+// Existing message receipts survive retry without generating a second set of side effects.
+export function createWorkspaceSendPolicy({
+  transaction,requireMembership,readActor,findReceipt,resolveRecipients,makeId,now,
+  writeMessage,writeAttachment,recordRecipients,getMessage,
+}) {
+  return (actor,roomId,input,trustedAttachment=null)=>{
+    const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
+      normalizeMessageSend(roomId,input,trustedAttachment);
+    return transaction(()=>{
+      requireMembership(actor,roomId);
+      const sender=readActor(actor.id);
+      const previous=findReceipt(actor.id,clientRequestId);
+      if (previous) {
+        if (previous.request_hash!==fingerprint) reject(409,'Request identifier already used for different input');
+        return projectWorkspaceMessage(previous);
+      }
+      const recipients=resolveRecipients(roomId,{mentions,replyTo,taskRef});
+      const msgId=makeId(), stamp=now();
+      writeMessage({msgId,roomId,authorId:actor.id,clientRequestId,fingerprint,body,mentions,replyTo,taskRef,stamp});
+      if (attachment) writeAttachment(msgId,attachment);
+      recordRecipients({recipients,sender,msgId,stamp,roomId,taskRef});
+      return projectWorkspaceMessage(getMessage(msgId));
+    });
+  };
+}
+
 export function planWorkspaceRetraction(row, roomId, actorId) {
   if (!row || row.room_id!==roomId) reject(404,'Message not found');
   if (row.author_id!==actorId) reject(403,'Only the author can retract this message');
@@ -324,6 +350,30 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     removeAttachment:messageId=>run('DELETE FROM message_attachments WHERE message_id=?',messageId),
     cancelReminders:messageId=>run("UPDATE reminders SET state='cancelled' WHERE message_id=? AND state IN ('pending','notification')",messageId),
   });
+  const send=createWorkspaceSendPolicy({
+    transaction:tx,requireMembership,readActor:getActor,makeId:id,now,getMessage,
+    findReceipt:(actorId,clientRequestId)=>get(msgSelect + ' WHERE author_id=? AND request_id=?',actorId,clientRequestId),
+    resolveRecipients:(roomId,targets)=>resolveWorkspaceMessageTargets(roomId,targets,{
+      findActor:getActor,findThread,
+      hasMember:(room,target)=>get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',room,target),
+      hasTask:(room,task)=>get('SELECT 1 FROM tasks WHERE room_id=? AND id=?',room,task),
+    }),
+    writeMessage:({msgId,roomId,authorId,clientRequestId,fingerprint,body,mentions,replyTo,taskRef,stamp})=>
+      run('INSERT INTO messages(id,room_id,author_id,request_id,request_hash,body,mentions,reply_to,task_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        msgId,roomId,authorId,clientRequestId,fingerprint,body,JSON.stringify(mentions),replyTo,taskRef,stamp),
+    writeAttachment:(msgId,attachment)=>run('INSERT INTO message_attachments(message_id,id,name,mime,kind,size,sha256) VALUES (?,?,?,?,?,?,?)',
+      msgId,attachment.id,attachment.name,attachment.mime,attachment.kind,attachment.size,attachment.sha256),
+    recordRecipients({recipients,sender,msgId,stamp,roomId,taskRef}) {
+    for (const recipient of recipients) {
+      // An agent message is visible, but its execution may not wake a peer
+      // until a connector can provide a trusted causal-chain budget.
+      const target=recipient.id, reminderId=id();
+      const state = recipient.kind === 'human' ? 'notification' : sender.id === OWNER_ID ? 'pending' : 'blocked_no_execution_context';
+      run('INSERT INTO reminders VALUES (?,?,?,?,?)',reminderId,msgId,target,state,stamp);
+      if (state==='pending' && recipient.ownerId===sender.id) bindings.freeze(reminderId,sender.id,roomId,target,taskRef);
+    }
+    },
+  });
   return {
     owner: getActor('owner'), hosts, contacts, groups, sessionBindings:bindings.owner, health: () => get('SELECT 1'), close: () => db.close(),
     artifacts:openArtifacts(db,{requireMembership,tx,reject}),
@@ -423,38 +473,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
     },
     retractMessage,
     listMessages,
-    send(a,roomId,input,trustedAttachment=null) {
-      const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
-        normalizeMessageSend(roomId,input,trustedAttachment);
-      return tx(() => {
-        requireMembership(a,roomId);
-        const me = getActor(a.id);
-        const previous = get(msgSelect + ' WHERE author_id=? AND request_id=?',a.id,clientRequestId);
-        if (previous) {
-          if (previous.request_hash!==fingerprint) reject(409,'Request identifier already used for different input');
-          return projectWorkspaceMessage(previous);
-        }
-        const recipients=resolveWorkspaceMessageTargets(roomId,{mentions,replyTo,taskRef},{
-          findActor:getActor,findThread,
-          hasMember:(room,target)=>get('SELECT 1 FROM members WHERE room_id=? AND actor_id=?',room,target),
-          hasTask:(room,task)=>get('SELECT 1 FROM tasks WHERE room_id=? AND id=?',room,task),
-        });
-        const msgId = id(), stamp = now();
-        run('INSERT INTO messages(id,room_id,author_id,request_id,request_hash,body,mentions,reply_to,task_ref,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
-          msgId,roomId,a.id,clientRequestId,fingerprint,body,JSON.stringify(mentions),replyTo,taskRef,stamp);
-        if (attachment) run('INSERT INTO message_attachments(message_id,id,name,mime,kind,size,sha256) VALUES (?,?,?,?,?,?,?)',
-          msgId,attachment.id,attachment.name,attachment.mime,attachment.kind,attachment.size,attachment.sha256);
-        for (const recipient of recipients) {
-          // An agent message is visible, but its execution may not wake a peer
-          // until a connector can provide a trusted causal-chain budget.
-          const target=recipient.id, reminderId=id();
-          const state = recipient.kind === 'human' ? 'notification' : me.id === OWNER_ID ? 'pending' : 'blocked_no_execution_context';
-          run('INSERT INTO reminders VALUES (?,?,?,?,?)',reminderId,msgId,target,state,stamp);
-          if (state==='pending' && recipient.ownerId===me.id) bindings.freeze(reminderId,me.id,roomId,target,taskRef);
-        }
-        return projectWorkspaceMessage(getMessage(msgId));
-      });
-    },
+    send,
     listReminders(a) {
       requireActor(a);
       return all(`SELECT ${messageColumns},r.id reminder_id,r.state reminder_state,r.created_at reminder_created_at

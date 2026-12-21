@@ -258,3 +258,64 @@ test('only the room member who authored the message gets a withdrawal receipt', 
   assert.throws(()=>retract({id:'bob'},'general','m1'),{status:403,message:'Only the author can retract this message'});
   assert.throws(()=>retract({id:'alice'},'other','m1'),{status:404,message:'Message not found'});
 });
+
+test('identical message retry reads the existing receipt without inserting, notifying or changing its timestamp',()=>{
+  const events=[], actor={id:'alice'};
+  const input={clientRequestId:'send1',body:'Hello'};
+  const receipt={id:'m1',room_id:'general',body:'Hello',mentions:'[]',created_at:'before',request_hash:workspace.normalizeMessageSend('general',input).fingerprint};
+  const no=()=>assert.fail('retry produced new side effects');
+  const send=workspace.createWorkspaceSendPolicy({
+    transaction:fn=>fn(),
+    requireMembership:(a,r)=>events.push([a.id,r]),
+    readActor:id=>(events.push(id),actor),
+    findReceipt:(id,key)=>(events.push([id,key]),receipt),
+    resolveRecipients:no,makeId:no,writeMessage:no,writeAttachment:no,recordRecipients:no,getMessage:no,
+  });
+  assert.equal(send(actor,'general',input).createdAt,'before');
+  assert.deepEqual(events,[['alice','general'],'alice',['alice','send1']]);
+  assert.throws(()=>send(actor,'general',{...input,body:'Different text'}),{status:409});
+});
+
+test('sending validates room membership and input before resolving side effects',()=>{
+  const no=()=>assert.fail('send read or write occurred');
+  const send=workspace.createWorkspaceSendPolicy({
+    transaction:fn=>fn(), requireMembership(){workspace.reject(404,'Room not found'); },
+    readActor:no, findReceipt:no, resolveRecipients:no, writeMessage:no, recordRecipients:no,
+  });
+  assert.throws(()=>send({id:'alice'},'general',{clientRequestId:'send1',body:'Hello'}),{status:404});
+  assert.throws(()=>send({id:'alice'},'general',{clientRequestId:'send1',body:'  '}),{status:400});
+});
+
+test('normal send writes the message and optional media before recording recipients and projecting the receipt',()=>{
+  const actor={id:'alice'}, events=[], recipients=[{id:'bob',kind:'human'}], saved={id:'m1',room_id:'general',body:'hello',mentions:'["bob"]'};
+  const send=workspace.createWorkspaceSendPolicy({
+    transaction(fn){events.push('begin');const receipt=fn();events.push('commit');return receipt;},
+    requireMembership:(a,r)=>events.push(['membership',a.id,r]),
+    readActor:()=>actor,findReceipt:()=>null,
+    resolveRecipients:(room,refs)=>(events.push(['resolve',room,refs]),recipients),
+    makeId:()=> 'm1',now:()=> 'stamp',
+    writeMessage:message=>events.push(['message',message.msgId,message.body,message.mentions]),
+    writeAttachment:(msgId,item)=>events.push(['attachment',msgId,item.id]),
+    recordRecipients:({msgId,recipients,sender})=>events.push(['recipients',msgId,recipients[0].id,sender.id]),
+    getMessage:id=>(events.push(['read',id]),saved),
+  });
+  const input={clientRequestId:'send1',body:'hello',mentions:['bob','bob']};
+  assert.equal(send(actor,'general',input,attachment).id,'m1');
+  assert.deepEqual(events,['begin',['membership','alice','general'],['resolve','general',{mentions:['bob'],replyTo:null,taskRef:null}],
+    ['message','m1','hello',['bob']],['attachment','m1',attachment.id],['recipients','m1','bob','alice'],['read','m1'],'commit']);
+  events.length=0;
+  assert.equal(send(actor,'general',input).id,'m1');
+  assert.equal(events.some(e=>Array.isArray(e)&&e[0]==='attachment'),false);
+});
+
+test('media write failure is propagated out of the transaction without notifying or returning success',()=>{
+  const failure=new Error('attachment write failed'), events=[];
+  const send=workspace.createWorkspaceSendPolicy({
+    transaction(fn){try{const result=fn();events.push('commit');return result;}catch(e){events.push('abort');throw e;}},
+    requireMembership(){},readActor:()=>({id:'alice'}),findReceipt:()=>null,resolveRecipients:()=>[],
+    makeId:()=> 'm1',now:()=> 'stamp',writeMessage:()=>events.push('message'),writeAttachment(){throw failure;},
+    recordRecipients(){assert.fail('notified after failed write');},getMessage(){assert.fail('success after failed write');},
+  });
+  assert.throws(()=>send({id:'alice'},'general',{clientRequestId:'send1',body:'hello'},attachment),failure);
+  assert.deepEqual(events,['message','abort']);
+});
