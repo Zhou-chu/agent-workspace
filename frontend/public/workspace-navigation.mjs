@@ -57,11 +57,21 @@ export function createWorkspaceTheme({ read, write, apply }) {
 }
 
 export function createChatActivity(state, { visibility, hasFocus, realtimeConnected }) {
+  let polling;
   return {
-    poll() {
+    async poll() {
       if (!state.session || state.page !== 'chat' || visibility() === 'hidden') return;
-      if (!state.session.imRealtime) state.tick?.();
-      else if (!realtimeConnected()) state.reconcile?.();
+      if (!state.session.imRealtime) return state.tick?.();
+      if (realtimeConnected() || !state.reconcile || (polling && polling.epoch === state.epoch)) return;
+      // A slow HTTP reconciliation is still useful. Repeated timer ticks must
+      // not continually supersede its snapshots for the same visible room.
+      const request = { epoch: state.epoch };
+      polling = request;
+      try {
+        await state.reconcile();
+      } finally {
+        if (polling === request) polling = undefined;
+      }
     },
     returnToChat() {
       if (state.page === 'chat' && visibility() === 'visible' && hasFocus()) state.reconcile?.();

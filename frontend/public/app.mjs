@@ -220,13 +220,13 @@ async function chatPage(target, epoch) {
   state.refreshContacts=contacts?.refresh;
   state.refreshGroupInvites=groupInvites?.refresh;
   state.discardManagedRoom=managedGroups?discardManagedRoom:undefined;
-  state.reconcile=()=>{
-    void refreshRooms();
-    void contacts?.refresh();
-    void groupInvites?.refresh();
-    state.refreshManagedGroup?.();
-    state.sync?.();
-  };
+  state.reconcile=()=>Promise.allSettled([
+    refreshRooms(),
+    contacts?.refresh(),
+    groupInvites?.refresh(),
+    state.refreshManagedGroup?.(),
+    state.sync?.(),
+  ]);
   function openRoom() {
     const marker = ++state.epoch;
     state.stopRecording?.();

@@ -172,22 +172,50 @@ test('focus reconciliation ignores other pages, hidden tabs and unfocused docume
   assert.deepEqual(calls, ['reconcile']);
 });
 
-test('modern chat reconciles through HTTP only while the visible socket is unavailable', () => {
+test('modern chat reconciles through HTTP only while the visible socket is unavailable', async () => {
   const calls = [];
   const state = { page: 'chat', session: { imRealtime: true }, reconcile: () => calls.push('reconcile') };
   let connected = false, visibility = 'visible';
   const activity = createChatActivity(state, {
     visibility: () => visibility, hasFocus: () => true, realtimeConnected: () => connected,
   });
-  activity.poll();
+  await activity.poll();
   connected = true;
-  activity.poll();
+  await activity.poll();
   connected = false;
   visibility = 'hidden';
-  activity.poll();
+  await activity.poll();
   visibility = 'visible';
-  activity.poll();
+  await activity.poll();
   state.session = null;
-  activity.poll();
+  await activity.poll();
   assert.deepEqual(calls, ['reconcile', 'reconcile']);
+});
+
+test('a slow HTTP fallback does not overlap polls or hold up a newly opened room', async () => {
+  const reads = [];
+  const state = { page: 'chat', epoch: 1, session: { imRealtime: true }, reconcile() {
+    const read = Promise.withResolvers();
+    reads.push(read);
+    return read.promise;
+  }};
+  const {poll} = createChatActivity(state, {
+    visibility: () => 'visible', hasFocus: () => true, realtimeConnected: () => false,
+  });
+  const old = poll();
+  await poll();
+  assert.equal(reads.length, 1);
+  ++state.epoch;
+  const current = poll();
+  assert.equal(reads.length, 2);
+  reads[0].resolve();
+  await old;
+  await poll();
+  assert.equal(reads.length, 2);
+  reads[1].resolve();
+  await current;
+  const next = poll();
+  assert.equal(reads.length, 3);
+  reads[2].resolve();
+  await next;
 });
