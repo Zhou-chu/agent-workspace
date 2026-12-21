@@ -202,3 +202,59 @@ test('a named chat consumer resumes its own history and saves only a delivered p
   assert.deepEqual(reads, [key, key]);
   assert.deepEqual(writes, [[key, 13]]);
 });
+
+test('withdrawal clears content and related records in one transaction, then projects stored state', () => {
+  const events=[], actor={id:'alice'}, before={id:'m1',room_id:'general',author_id:'alice',body:'hello',mentions:'["bob"]',attachment_id:'pic'};
+  const after={...before,body:'',mentions:'[]',retracted_at:'stamp'};
+  let reads=0;
+  const retract=workspace.createWorkspaceRetractionPolicy({
+    transaction(fn) { events.push('begin'); const result=fn(); events.push('commit'); return result; },
+    requireMembership(a,room) { events.push(['membership',a.id,room]); },
+    getMessage(id) { events.push(['read',id]); return reads++ ? after : before; },
+    now() { events.push('clock'); return 'stamp'; },
+    clearMessage(id,stamp) { events.push(['clear',id,stamp]); },
+    removeAttachment(id) { events.push(['remove',id]); },
+    cancelReminders(id) { events.push(['cancel',id]); },
+  });
+  const result=retract(actor,'general','m1');
+  assert.deepEqual(events,['begin',['membership','alice','general'],['read','m1'],'clock',['clear','m1','stamp'],['remove','m1'],['cancel','m1'],['read','m1'],'commit']);
+  assert.equal(result.body,'');
+  assert.deepEqual(result.mentions,[]);
+  assert.equal(result.retractedAt,'stamp');
+  assert.equal(Object.hasOwn(result,'attachment'),false);
+});
+
+test('repeat withdrawal returns the original timestamp without mutating related records', () => {
+  const unexpected=()=>assert.fail('repeat withdrawal mutated data');
+  const row={id:'m1',room_id:'general',author_id:'alice',body:'',mentions:'[]',retracted_at:'original'};
+  const retract=workspace.createWorkspaceRetractionPolicy({
+    transaction:fn=>fn(), requireMembership(){}, getMessage:()=>row,
+    now:unexpected, clearMessage:unexpected, removeAttachment:unexpected, cancelReminders:unexpected,
+  });
+  assert.equal(retract({id:'alice'},'general','m1').retractedAt,'original');
+});
+
+test('failed withdrawal mutation propagates out of the transaction without returning a receipt', () => {
+  const error=new Error('related record removal failed'), events=[];
+  const retract=workspace.createWorkspaceRetractionPolicy({
+    transaction(fn) { try { const result=fn(); events.push('commit'); return result; } catch (err) { events.push('abort'); throw err; } },
+    requireMembership(){}, getMessage(){ events.push('read'); return {id:'m1',room_id:'general',author_id:'alice'}; },
+    now:()=> 'stamp', clearMessage(){ events.push('clear'); }, removeAttachment(){ throw error; },
+    cancelReminders(){ assert.fail('continued after failure'); },
+  });
+  assert.throws(()=>retract({id:'alice'},'general','m1'),error);
+  assert.deepEqual(events,['read','clear','abort']);
+});
+
+test('only the room member who authored the message gets a withdrawal receipt', () => {
+  const unexpected=()=>assert.fail('unauthorized withdrawal attempted a write');
+  const transaction=fn=>fn(), getMessage=()=>({id:'m1',room_id:'general',author_id:'alice'});
+  const retract=workspace.createWorkspaceRetractionPolicy({
+    transaction, getMessage,
+    requireMembership(a){ if(a.id==='outsider') workspace.reject(404,'Room not found'); },
+    now:unexpected, clearMessage:unexpected, removeAttachment:unexpected, cancelReminders:unexpected,
+  });
+  assert.throws(()=>retract({id:'outsider'},'general','m1'),{status:404,message:'Room not found'});
+  assert.throws(()=>retract({id:'bob'},'general','m1'),{status:403,message:'Only the author can retract this message'});
+  assert.throws(()=>retract({id:'alice'},'other','m1'),{status:404,message:'Message not found'});
+});

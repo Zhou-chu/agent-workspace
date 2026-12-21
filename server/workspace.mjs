@@ -167,6 +167,21 @@ export function planWorkspaceRetraction(row, roomId, actorId) {
   return !row.retracted_at;
 }
 
+// Withdrawal receipt is projected only after all related changes succeed.
+export function createWorkspaceRetractionPolicy({
+  transaction,requireMembership,getMessage,now,clearMessage,removeAttachment,cancelReminders,
+}) {
+  return (actor,roomId,messageId)=>transaction(()=>{
+    requireMembership(actor,roomId);
+    const row=getMessage(messageId);
+    if (!planWorkspaceRetraction(row,roomId,actor.id)) return projectWorkspaceMessage(row);
+    clearMessage(messageId,now());
+    removeAttachment(messageId);
+    cancelReminders(messageId);
+    return projectWorkspaceMessage(getMessage(messageId));
+  });
+}
+
 export const projectWorkspaceTask = (r, dependencyIds) => ({id:r.id,roomId:r.room_id,title:r.title,description:r.description,assigneeId:r.assignee_id,status:r.status,createdAt:r.created_at,version:r.version,dependencyIds});
 
 export const projectWorkspaceDecision = r => ({id:r.id,roomId:r.room_id,authorId:r.author_id,ownerId:r.owner_id,taskRef:r.task_ref,
@@ -303,6 +318,12 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       : all(msgSelect + ' WHERE m.room_id=? AND m.seq>? ORDER BY m.seq LIMIT ?',roomId,after,limit),
     saveCursor:({actorId,consumer,roomId,thread},cursor)=>run(`INSERT INTO chat_consumers VALUES (?,?,?,?,?) ON CONFLICT (actor_id,consumer_id,room_id,thread) DO UPDATE SET cursor=MAX(cursor,excluded.cursor)`,actorId,consumer,roomId,thread,cursor),
   });
+  const retractMessage=createWorkspaceRetractionPolicy({
+    transaction:tx,requireMembership,getMessage,now,
+    clearMessage:(messageId,stamp)=>run("UPDATE messages SET body='',mentions='[]',retracted_at=? WHERE id=?",stamp,messageId),
+    removeAttachment:messageId=>run('DELETE FROM message_attachments WHERE message_id=?',messageId),
+    cancelReminders:messageId=>run("UPDATE reminders SET state='cancelled' WHERE message_id=? AND state IN ('pending','notification')",messageId),
+  });
   return {
     owner: getActor('owner'), hosts, contacts, groups, sessionBindings:bindings.owner, health: () => get('SELECT 1'), close: () => db.close(),
     artifacts:openArtifacts(db,{requireMembership,tx,reject}),
@@ -400,17 +421,7 @@ export function openWorkspace(path, ownerName = 'Owner', {clock=Date.now}={}) {
       if (!attachment) reject(404,'Attachment not found');
       return {...publicAttachment(attachment),sha256:attachment.sha256};
     },
-    retractMessage(a,roomId,messageId) {
-      return tx(() => {
-        requireMembership(a,roomId);
-        const row=getMessage(messageId);
-        if (!planWorkspaceRetraction(row,roomId,a.id)) return projectWorkspaceMessage(row);
-        run("UPDATE messages SET body='',mentions='[]',retracted_at=? WHERE id=?",now(),messageId);
-        run('DELETE FROM message_attachments WHERE message_id=?',messageId);
-        run("UPDATE reminders SET state='cancelled' WHERE message_id=? AND state IN ('pending','notification')",messageId);
-        return projectWorkspaceMessage(getMessage(messageId));
-      });
-    },
+    retractMessage,
     listMessages,
     send(a,roomId,input,trustedAttachment=null) {
       const {attachment,clientRequestId,body,replyTo,taskRef,mentions,fingerprint} =
